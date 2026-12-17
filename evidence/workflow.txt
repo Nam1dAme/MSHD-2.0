@@ -1,0 +1,15 @@
+GET /api/config 200
+GET /api/reports 200
+POST /api/import 201
+GET /api/reports 200
+POST /api/import 201
+GET /api/reports 200
+GET /api/reports 200
+GET /api/reports/110101001001202405021530001010302001 200
+PATCH /api/reports/110101001001202405021530001010302001 200
+GET /api/reports 200
+GET /api/export 200
+GET /api/reports/110101001001202405021530001010302001 200
+DELETE /api/reports/110101001001202405021530001010302001 200
+GET /api/reports 200
+PASS: clean start, xlsx 3, named media 3, edit, export 6 records, delete 1

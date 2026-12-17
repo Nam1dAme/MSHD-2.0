@@ -1,0 +1,393 @@
+"""Isolated acceptance tests. No connection to a user's database."""
+
+import csv
+import io
+import os
+import sys
+import tempfile
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root))
+import app, codec, store, seed
+from seed import SAMPLE, SAMPLES
+from werkzeug.datastructures import MultiDict
+
+
+class System(unittest.TestCase):
+    # 每条用例使用独立库，失败退出也由测试框架回收临时目录。
+    def setUp(self):
+        (root / "tmp").mkdir(exist_ok=True)
+        tmp = tempfile.TemporaryDirectory(dir=root / "tmp")
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "isolated.db"
+        self.app = app.create_app(self.path, 2)
+        self.c = self.app.test_client()
+
+    def add(self, code=SAMPLE, value="面积"):
+        return self.c.post("/api/reports", json=dict(id=code, desc=value))
+
+    def upload(self, *files, mode="sheet"):
+        return self.c.post(
+            "/api/import",
+            data=MultiDict(
+                [("mode", mode)]
+                + [("file", (io.BytesIO(f.read_bytes()), f.name)) for f in files]
+            ),
+        )
+
+    def test_01_example(self):
+        r = self.c.post("/api/codec", json={"id": SAMPLE}).json
+        self.assertEqual(
+            (
+                r["location"],
+                r["occurred"],
+                r["origin"],
+                r["form"],
+                r["kind"],
+                r["subtype"],
+                r["metric"],
+            ),
+            (
+                "青海省 果洛藏族自治州 玛多县 黄河乡 果洛新村",
+                "2021-05-22 02:04:00",
+                "后方地震应急指挥部",
+                "文字",
+                "房屋破坏",
+                "砖木",
+                "一般损坏面积",
+            ),
+        )
+
+    # 遍历各大类允许的子类和指标，核对代码从 1 起算的规则。
+    def test_02_combinations(self):
+        db = store.connect(self.path)
+        self.addCleanup(db.close)
+        count = 0
+        for cat, names in codec.TYPES.items():
+            for sub, name in enumerate(names, 1):
+                for n, metric in enumerate(codec.METRICS[cat], 1):
+                    parts = dict(
+                        region=SAMPLE[:12],
+                        time="20240229000000",
+                        source="101",
+                        carrier="0",
+                        category=cat,
+                        subtype=f"{sub:02}",
+                        metric=f"{n:03}",
+                    )
+                    decoded = codec.decode(codec.encode(parts), db)
+                    self.assertEqual(
+                        (decoded["subtype"], decoded["metric"]), (name, metric)
+                    )
+                    count += 1
+        self.assertEqual(count, 68)
+        for src in codec.SOURCES:
+            self.assertEqual(
+                codec.decode(SAMPLE[:26] + src + "0504002", db)["metric"], "灾害范围"
+            )
+        self.assertEqual(self.c.post("/api/codec", json=parts).status_code, 200)
+
+    def test_03_invalid(self):
+        for code in [
+            SAMPLE[1:],
+            int(SAMPLE),
+            "0" * 12 + SAMPLE[12:],
+            SAMPLE[:12] + "20210229" + SAMPLE[20:],
+            SAMPLE[:26] + "999" + SAMPLE[29:],
+            SAMPLE[:29] + "7" + SAMPLE[30:],
+            SAMPLE[:30] + "201003",
+            SAMPLE[:30] + "500001",
+            SAMPLE[:-1] + "０",
+            SAMPLE + "\n",
+        ]:
+            self.assertEqual(self.add(code).status_code, 400, code)
+        self.assertEqual(self.add(value="x" * 2001).status_code, 400)
+        self.assertEqual(self.add(value="x" * 2000).status_code, 201)
+
+    def test_04_regions(self):
+        for q in ["632626200206", "果洛新村"]:
+            self.assertIn(
+                SAMPLE[:12],
+                [r["code"] for r in self.c.get("/api/regions", query_string={"q": q}).json],
+            )
+        self.assertEqual(self.c.get("/api/regions?q=1").status_code, 400)
+
+    def test_05_crud(self):
+        self.assertEqual(self.add().status_code, 201)
+        self.assertEqual(self.add().status_code, 409)
+        url = "/api/reports/" + SAMPLE
+        self.assertEqual(self.c.patch(url, json={"desc": "修订"}).status_code, 200)
+        self.assertEqual(self.c.get(url).json["desc"], "修订")
+        self.assertEqual(self.c.delete(url).status_code, 200)
+        self.assertEqual(self.c.get(url).status_code, 404)
+        self.assertEqual(
+            [r["action"] for r in self.c.get("/api/audit").json],
+            ["delete", "patch", "insert"],
+        )
+
+    def test_06_sheets(self):
+        self.assertEqual(self.upload(SAMPLES / "import.xlsx").json["inserted"], 3)
+        self.assertEqual(self.upload(SAMPLES / "qinghai.csv").json["inserted"], 1)
+        self.assertEqual(self.c.get("/api/reports").json["summary"]["events"], 2)
+
+    # 首行合法时再让第二行失败，才能验证整个事务确实回滚。
+    def test_07_rollback(self):
+        for row, status in [("abc", 400), (SAMPLE, 409)]:
+            content = ("id,desc\n" + SAMPLE + ",ok\n" + row + ",err").encode()
+            res = self.c.post("/api/import", data={"file": (io.BytesIO(content), "a.csv")})
+            self.assertEqual(res.status_code, status)
+            self.assertEqual(self.c.get("/api/reports").json["summary"]["total"], 0)
+        for name in ("bad.xls", "bad.xlsx", "bad.csv"):
+            self.assertEqual(
+                self.c.post(
+                    "/api/import", data={"file": (io.BytesIO(b"bad"), name)}
+                ).status_code,
+                400,
+            )
+
+    def test_08_media(self):
+        files = list(SAMPLES.glob("632*"))
+        self.assertEqual(self.upload(*files, mode="media").json["inserted"], 3)
+        for f in files:
+            res = self.c.get("/api/files/" + f.stem)
+            self.assertEqual(res.data, f.read_bytes())
+            self.c.delete("/api/reports/" + f.stem)
+            self.assertEqual(self.c.get("/api/files/" + f.stem).status_code, 404)
+
+    def test_09_format(self):
+        for ext, data in [("png", b"bad"), ("mp3", b"ID3"), ("exe", b"bad")]:
+            r = self.c.post(
+                "/api/import",
+                data={
+                    "mode": "media",
+                    "file": (io.BytesIO(data), SAMPLE[:29] + "1302001." + ext),
+                },
+            )
+            self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.add(SAMPLE[:29] + "2302001").status_code, 400)
+        r = self.c.post(
+            "/api/import",
+            data={
+                "mode": "media",
+                "file": (io.BytesIO(b"data"), SAMPLE[:29] + "4302001.bin"),
+            },
+        )
+        self.assertEqual(r.status_code, 201)
+
+    def test_10_query(self):
+        seed.load(self.path)
+        r = self.c.get("/api/reports?size=3&page=2").json
+        self.assertEqual(
+            (r["summary"]["total"], r["summary"]["events"], len(r["items"])), (97, 36, 3)
+        )
+        self.assertEqual(sum(a["n"] for a in r["kinds"]), 97)
+        self.assertEqual(sum(a["n"] for a in r["days"]), 97)
+        query = dict(
+            start="2021-05-22",
+            end="2021-05-22",
+            category="3",
+            carrier="0",
+            source="101",
+            province="青海省",
+            q="果洛新村",
+        )
+        self.assertEqual(
+            self.c.get("/api/reports", query_string=query).json["items"][0]["id"], SAMPLE
+        )
+        for q in [
+            "page=0",
+            "size=101",
+            "start=2024-02-30",
+            "start=2024-01-02&end=2024-01-01",
+            "carrier=5",
+        ]:
+            self.assertEqual(self.c.get("/api/reports?" + q).status_code, 400)
+
+    def test_11_export(self):
+        self.add(value="=1+1")
+        self.upload(SAMPLES / "import.xlsx")
+        data = self.c.get("/api/export?province=青海省").data.decode("utf-8-sig")
+        rows = list(csv.DictReader(io.StringIO(data)))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["id"], rows[0]["desc"]), (SAMPLE, "'=1+1"))
+
+    # 固定时钟分别检查到期前一秒和恰好到期时的结果。
+    def test_12_retention(self):
+        with patch("store.time.time", return_value=1000000):
+            self.upload(*list(SAMPLES.glob("632*")), mode="media")
+        with patch("store.time.time", return_value=1000000 + 172799):
+            self.add()
+            self.assertEqual(
+                self.c.post("/api/expire", json={"confirm": True}).json["expired"], 0
+            )
+        with patch("store.time.time", return_value=1000000 + 172800):
+            self.assertEqual(self.c.post("/api/expire", json={}).status_code, 400)
+            self.assertEqual(
+                self.c.post("/api/expire", json={"confirm": True}).json["expired"], 3
+            )
+            self.assertEqual(self.c.get("/api/reports/" + SAMPLE).status_code, 200)
+
+    def test_13_auth(self):
+        c = app.create_app(self.path, key="test-key").test_client()
+        self.assertEqual(c.get("/api/reports").status_code, 401)
+        self.assertEqual(
+            c.get("/api/reports", headers={"Authorization": "Bearer test-key"}).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.c.post(
+                "/api/reports", headers={"Origin": "https://example.org"}
+            ).status_code,
+            403,
+        )
+        self.assertEqual(self.c.get("/api/health").json["status"], "ok")
+
+    # 并发请求共用数据库但各用一个客户端，预期只有一次写入成功。
+    def test_14_race(self):
+        def post(i):
+            return (
+                self.app.test_client().post("/api/reports", json={"id": SAMPLE}).status_code
+            )
+
+        with ThreadPoolExecutor(4) as pool:
+            self.assertEqual(sorted(pool.map(post, range(4))), [201, 409, 409, 409])
+
+    def test_15_restart(self):
+        self.add()
+        self.assertEqual(
+            app.create_app(self.path)
+            .test_client()
+            .get("/api/reports/" + SAMPLE)
+            .json["id"],
+            SAMPLE,
+        )
+
+    # 使用独立内存模型核对同一批文字和图片的解码与分类。
+    def test_16_reference(self):
+        import reference
+
+        media = next(SAMPLES.glob("632*.png"))
+        items = reference.ingest(
+            [(SAMPLE, "500 平方米")], [(media.name, media.read_bytes())]
+        )
+        records = reference.change({}, items, 10)
+        self.upload(SAMPLES / "qinghai.csv")
+        self.upload(media, mode="media")
+        response = self.c.get("/api/reports?category=3").json
+        decoded = reference.query(records, "3")
+        self.assertEqual(
+            {x["label"]: x["n"] for x in response["kinds"]}, reference.chart(decoded)
+        )
+        for row in response["items"]:
+            self.assertEqual(
+                decoded[row["id"]],
+                tuple(
+                    row[k]
+                    for k in (
+                        "region",
+                        "occurred",
+                        "origin",
+                        "form",
+                        "kind",
+                        "subtype",
+                        "metric",
+                    )
+                ),
+            )
+        self.assertEqual(reference.purge(records, 10), {})
+        self.assertRaises(ValueError, reference.change, records, items, 20)
+
+
+    def test_17_geography(self):
+        url = "/api/reports/" + SAMPLE
+        geo = dict(lon=98.21, lat=34.91, radii=[10, 25, 50])
+        post = lambda g: self.c.post("/api/reports", json=dict(id=SAMPLE, desc="测试", geo=g))
+        self.assertEqual(post(dict(geo, lat=91)).status_code, 400)
+        self.assertEqual(post(geo).status_code, 201)
+        self.assertEqual(self.c.get(url).json["geo"], dict(geo, simulated=False))
+        self.assertEqual(self.c.patch(url, json=dict(desc="保留")).status_code, 200)
+        for invalid in [dict(geo, lon=181), dict(geo, lat=True), {}, dict(geo, simulated=True),
+                        *[dict(geo,radii=x) for x in [[0], [-1], [20, 1], [1, 1], ["1"],
+                                                      [1001], [1, 2, 3, 4], None]]]:
+            self.assertEqual(self.c.patch(url, json=dict(desc="回滚",geo=invalid)).status_code, 400)
+            self.assertEqual(self.c.get(url).json["desc"], "保留")
+        self.assertEqual(self.c.get(url).json["geo"]["radii"], geo["radii"])
+        self.c.patch(url, json=dict(geo=None))
+        self.assertIsNone(self.c.get(url).json["geo"])
+        self.c.patch(url, json=dict(geo=geo))
+        self.c.delete(url)
+        db = store.connect(self.path)
+        self.addCleanup(db.close)
+        self.assertEqual(db.execute("SELECT count(*) FROM report_geo").fetchone()[0], 0)
+
+    def test_18_map_groups(self):
+        seed.load(self.path)
+        for query in ["", "&category=3", "&start=2021-05-19&source=101", "&q=无此地点"]:
+            pages = [self.c.get(f"/api/reports?map=1&size=2&page={page}"+query).json
+                     for page in (1,2)]
+            self.assertEqual(pages[0]["points"], pages[1]["points"])
+            self.assertEqual(sum(x["n"] for x in pages[0]["points"]), pages[0]["summary"]["total"])
+            for point in pages[0]["points"]:
+                self.assertTrue(point["simulated"])
+                self.assertEqual(len(point["radii"]), 3)
+                self.assertEqual(self.c.get("/api/reports/"+point["id"]).json["region"],point["region"])
+        db = store.connect(self.path)
+        self.addCleanup(db.close)
+        with patch("store.time.time",return_value=4_000_000_000):
+            self.assertEqual(store.expire(db, 2), 97)
+        self.assertEqual(db.execute("SELECT count(*) FROM report_geo").fetchone()[0], 0)
+
+    def test_19_regressions(self):
+        # 1. 兼容需求文档示例表头 id,description 以及 GB18030 编码与尾随空行。
+        csv_gbk = ("id,description\n" + SAMPLE + ",500平方米\n" + "\n" * 1050).encode("gb18030")
+        res = self.c.post("/api/import", data={"file": (io.BytesIO(csv_gbk), "req.csv")})
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.json["inserted"], 1)
+
+        # 2. DELETE 返回 deleted=1；415 与错误参数返回中文 JSON；负数值导出不被误转义。
+        self.assertEqual(self.c.delete("/api/reports/" + SAMPLE).json, {"deleted": 1})
+        self.assertEqual(self.add(value="-5 °C").status_code, 201)
+        csv_out = self.c.get("/api/export").data.decode("utf-8-sig")
+        self.assertIn("-5 °C", csv_out)
+        self.assertNotIn("'-5 °C", csv_out)
+        r415 = self.c.post("/api/reports", data="raw", content_type="text/plain")
+        self.assertEqual(r415.status_code, 415)
+        self.assertIn("application/json", r415.json["error"])
+        self.assertEqual(self.c.get("/api/reports?page=abc").json["error"], "分页参数应为整数")
+        self.assertEqual(
+            self.c.get("/api/reports?start=bad-date").json["error"],
+            "日期格式应为 YYYY-MM-DD",
+        )
+
+        # 3. encode() 拒绝非数字字段；search() 返回后不遗留未关闭事务；静态资源允许缓存。
+        with self.assertRaises(ValueError):
+            codec.encode(
+                dict(
+                    region="ABCDEFGHIJKL",
+                    time="20210522020400",
+                    source="101",
+                    carrier="0",
+                    category="3",
+                    subtype="02",
+                    metric="001",
+                )
+            )
+        db = store.connect(self.path)
+        self.addCleanup(db.close)
+        store.search(db, {})
+        self.assertFalse(db.in_transaction)
+        with self.c.get("/static/mark.svg") as static_res:
+            self.assertIn("max-age=", static_res.headers.get("Cache-Control", ""))
+        api_res = self.c.get("/api/health")
+        self.assertEqual(api_res.headers.get("Cache-Control"), "no-store")
+        # 4. 带省级前缀的无空格中文区划检索与精确匹配均正常返回。
+        reg = self.c.get("/api/regions", query_string={"q": "青海省玛多县"}).json
+        self.assertTrue(any(r["code"].startswith("632626") for r in reg))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,21 @@
+# 文本文件统一以 LF 存入仓库；Windows 脚本保留 CRLF
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# 60 MB 区划只读库使用 Git LFS 管理
+data/regions.db filter=lfs diff=lfs merge=lfs -text
+
+# 二进制文件不做文本换行处理
+*.docx binary
+*.pdf binary
+*.db binary
+*.pyd binary
+*.xlsx binary
+*.xls binary
+*.png binary
+*.jpg binary
+*.mp3 binary
+*.mp4 binary
+*.zip binary

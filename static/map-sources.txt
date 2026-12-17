@@ -1,0 +1,33 @@
+MSHD 2.0 离线地图
+课程展示使用。报送坐标采用 WGS84。区县参考点来自 AreaCity 的 GCJ-02 数据，按区县级近似定位，存在坐标偏差，不能用于导航或确定震中。底图的简化线条仅供定位，不能据此判断辖区归属。模拟范围没有实测含义。
+区划来自 AreaCity-JsSpider-StatsGov 2025.251231.260403 三级区划中心及省市县简化边界，原始数据来源及版本说明见项目主页。
+https://github.com/xiangyuecn/AreaCity-JsSpider-StatsGov/releases/tag/2025.251231.260403
+道路、水系与湖泊来自 Natural Earth 1:10m，公共领域。
+https://www.naturalearthdata.com/downloads/10m-physical-vectors/
+https://www.naturalearthdata.com/downloads/10m-cultural-vectors/
+重建底图时在 tmp 放置解压后的 ok_geo.csv，以及 Natural Earth 对应的道路、河流和湖泊压缩文件，依次命名为 roads.zip、rivers_lake_centerlines.zip、lakes.zip。安装 pyshp 2.3.1 后执行 python -B tools/map_data.py。
+交互地图使用 Leaflet 1.9.4，许可见 leaflet/LEAFLET_LICENSE。
+https://leafletjs.com/
+
+MIT License
+
+Copyright (c) 2019 xiangyuecn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+

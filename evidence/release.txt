@@ -1,0 +1,10 @@
+MSHD 2.0   http://127.0.0.1:3609   reports.db
+<tmp>\backups\reports-20261217-130704.db 1 records, integrity ok
+<tmp>\data\reports.db 1 records, integrity ok
+MSHD 2.0   http://127.0.0.1:3609   reports.db
+MSHD 2.0   http://127.0.0.1:3609   demo.db
+Archive CRC ok
+Empty database, insert, live snapshot ok
+Restart after restore, including reported coverage, ok
+Demo database isolated, 97 records, six map groups
+PASS clean release smoke test

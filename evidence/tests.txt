@@ -1,0 +1,30 @@
+﻿python : test_01_example (__main__.System.test_01_example) ... ok
+At line:2 char:1
++ python -B -S tests/test_system.py 2>&1 | Out-File -FilePath 'evidence ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_01_example...example) ... ok:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+test_02_combinations (__main__.System.test_02_combinations) ... ok
+test_03_invalid (__main__.System.test_03_invalid) ... ok
+test_04_regions (__main__.System.test_04_regions) ... ok
+test_05_crud (__main__.System.test_05_crud) ... ok
+test_06_sheets (__main__.System.test_06_sheets) ... ok
+test_07_rollback (__main__.System.test_07_rollback) ... ok
+test_08_media (__main__.System.test_08_media) ... ok
+test_09_format (__main__.System.test_09_format) ... ok
+test_10_query (__main__.System.test_10_query) ... ok
+test_11_export (__main__.System.test_11_export) ... ok
+test_12_retention (__main__.System.test_12_retention) ... ok
+test_13_auth (__main__.System.test_13_auth) ... ok
+test_14_race (__main__.System.test_14_race) ... ok
+test_15_restart (__main__.System.test_15_restart) ... ok
+test_16_reference (__main__.System.test_16_reference) ... ok
+test_17_geography (__main__.System.test_17_geography) ... ok
+test_18_map_groups (__main__.System.test_18_map_groups) ... ok
+test_19_regressions (__main__.System.test_19_regressions) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 2.746s
+
+OK

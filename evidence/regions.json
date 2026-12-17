@@ -1,0 +1,27 @@
+{
+  "source": "region_code(1).xls",
+  "sha256": "15fcab35247eaed2073ea049e25b9707fe6a9d364b362887556fca638ddcecbd",
+  "sheets": {
+    "region_code": 65535,
+    "region_code(2)": 65536,
+    "region_code(3)": 65536,
+    "region_code(4)": 65536,
+    "region_code(5)": 65536,
+    "region_code(6)": 65536,
+    "region_code(7)": 65536,
+    "region_code(8)": 65536,
+    "region_code(9)": 64809
+  },
+  "unique": 589096,
+  "sample": [
+    "632626200206",
+    "青海省",
+    "青海省 果洛藏族自治州 玛多县 黄河乡 果洛新村"
+  ],
+  "prefix": [
+    "632626100001",
+    "青海省",
+    "青海省 果洛藏族自治州 玛多县 玛查理镇 玛查理居委会"
+  ],
+  "check": "ok"
+}

@@ -1,0 +1,19 @@
+# 运行中的报送、数据库日志、备份与本机配置
+*.db
+*.db-*
+!/data/regions.db
+backups/
+.env
+.env.*
+*.log
+__pycache__/
+*.py[co]
+.venv/
+venv/
+node_modules/
+~$*
+tmp/
+dist/
+
+# 离线运行依赖包由 requirements.txt 安装，打包时按需生成，不纳入 Git 源码树
+lib/vendor/

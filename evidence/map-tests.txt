@@ -1,0 +1,3 @@
+PASS UI03 five categories, first page, combined search, linked map, table and 27-row CSV
+PASS UI04 demo, 6 map groups, 3 distances, zoom, overview, marker, detail, 390 px, empty results
+PASS UI04 offline, empty database, range write, validation, clear, county fallback and unmatched region

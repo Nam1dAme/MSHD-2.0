@@ -1,0 +1,6 @@
+-r requirements.txt
+mistune>=3.0,<4
+pymupdf>=1.24
+Pillow>=10.0
+python-docx>=1.1
+pyshp>=2.3
