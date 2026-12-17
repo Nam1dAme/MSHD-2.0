@@ -1,19 +1,25 @@
-"use strict";
-const atlas = (function () {
-  let map,
-    data,
-    base,
-    selection,
-    matches = [],
-    lastQuery,
-    request = 0,
-    markers,
-    overlays,
-    all = false,
-    userMoved = false,
-    fitting = false;
+/**
+ * 离线矢量底图（HTML5 Canvas 2D）与 Leaflet 灾情点位/多层影响范围叠层。
+ */
+
+import { $, esc, icon } from "./state.js";
+
+export function createAtlas({ onOpenDetail }) {
+  let map;
+  let data;
+  let base;
+  let selection;
+  let matches = [];
+  let lastQuery;
+  let request = 0;
+  let markers;
+  let overlays;
+  let all = false;
+  let userMoved = false;
+  let fitting = false;
+
   const rad = Math.PI / 180;
-  const get = (id) => document.getElementById(id);
+
   // 每条线只投影一次，平移时先按包围盒排除视口外几何。
   function prepare(source) {
     const project = (x, y) => L.CRS.EPSG3857.latLngToPoint(L.latLng(y, x), 0);
@@ -31,55 +37,61 @@ const atlas = (function () {
         return { bounds, path };
       });
     }
-    const labels = Object.entries(source.centers).map(([code, [name, x, y]]) => ({
-      name,
-      level: code.length,
-      p: project(x, y),
-    }));
-    labels.sort((a, b) => a.level - b.level);
-    for (const [name, x, y] of source.water) labels.push({ name, level: 8, p: project(x, y) });
-    return { layers, labels, centers: source.centers };
+    const labels = [
+      ...Object.entries(source.centers).map(([code, [name, x, y]]) => ({
+        name,
+        p: project(x, y),
+        level: code.length,
+      })),
+      ...source.water.map(([name, x, y]) => ({ name, p: project(x, y), level: 8 })),
+    ];
+    return { centers: source.centers, layers, labels };
   }
+
   function paint() {
-    if (!map || !data || !get("map").clientWidth) return;
-    const size = map.getSize(),
-      zoom = map.getZoom(),
-      scale = 2 ** zoom,
-      ratio = Math.min(2, devicePixelRatio);
-    const origin = map.getPixelBounds().min;
-    const bounds = L.bounds(origin.divideBy(scale), origin.add(size).divideBy(scale));
+    if (!map || !data) return;
+    const size = map.getSize();
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    if (base.width !== size.x * dpr || base.height !== size.y * dpr) {
+      base.width = size.x * dpr;
+      base.height = size.y * dpr;
+    }
     const ctx = base.getContext("2d");
-    base.width = size.x * ratio;
-    base.height = size.y * ratio;
-    ctx.setTransform(ratio * scale, 0, 0, ratio * scale, -origin.x * ratio, -origin.y * ratio);
-    ctx.lineJoin = "round";
-    function draw(key, color, width, fill) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#f2f5f8";
+    ctx.fillRect(0, 0, size.x, size.y);
+
+    const zoom = map.getZoom();
+    const scale = Math.pow(2, zoom);
+    const origin = map.getPixelOrigin().add(map.containerPointToLayerPoint([0, 0]));
+    const bounds = L.bounds(origin.divideBy(scale), origin.add(size).divideBy(scale));
+
+    function draw(key, stroke, width, fill) {
+      ctx.save();
+      ctx.translate(-origin.x, -origin.y);
+      ctx.scale(scale, scale);
+      ctx.strokeStyle = stroke;
       ctx.lineWidth = width / scale;
-      ctx.strokeStyle = color;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
       if (fill) ctx.fillStyle = fill;
       for (const item of data.layers[key]) {
         if (!bounds.intersects(item.bounds)) continue;
         if (fill) ctx.fill(item.path);
         ctx.stroke(item.path);
       }
+      ctx.restore();
     }
-    draw("provinces", "#c1c9bf", 1.2, "#f7f6ee");
-    if (zoom >= 7) {
-      ctx.setLineDash([4 / scale, 3 / scale]);
-      draw("districts", "#bebcba", 0.9);
-      ctx.setLineDash([]);
-    }
-    if (zoom >= 6) draw("cities", "#bca9dc", 1.3);
-    draw("lakes", "#89c7ec", 1, "#b7def2");
-    draw("rivers", "#8cc8ed", zoom >= 8 ? 1.6 : 0.9);
-    if (zoom >= 6) {
-      draw("roads", "#ebcca1", zoom >= 8 ? 2.6 : 1.2);
-      if (zoom >= 8) draw("roads", "#fff5d6", 1.1);
-    }
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    // 按地名层级保留可读空间，防止城市密集处文字重叠。
-    const boxes = [],
-      waters = new Set();
+
+    draw("provinces", "#cad3dc", 1.15, "#fbfcfe");
+    if (zoom >= 5) draw("cities", "#d9e1e8", 0.85);
+    if (zoom >= 7.5) draw("districts", "#e5ebf0", 0.7);
+    draw("lakes", "#9dc5e4", 0.9, "#cbe2f5");
+    if (zoom >= 4.5) draw("rivers", "#9dc4e4", zoom >= 7 ? 1.45 : 1);
+    if (zoom >= 5.5) draw("roads", "#e5c98f", zoom >= 8 ? 1.3 : 0.85);
+
+    const boxes = [];
+    const waters = new Set();
     for (const { name, p, level } of data.labels) {
       if (
         (level === 2 && zoom >= 7) ||
@@ -110,6 +122,7 @@ const atlas = (function () {
       if (level !== 8) ctx.fillRect(x - 1, y - 1, 3, 3);
     }
   }
+
   function build() {
     map = L.map("map", {
       attributionControl: false,
@@ -126,7 +139,7 @@ const atlas = (function () {
     }).setView([35, 104], 5);
     base = document.createElement("canvas");
     base.className = "basemap";
-    get("map").prepend(base);
+    $("map").prepend(base);
     markers = L.layerGroup().addTo(map);
     overlays = L.layerGroup().addTo(map);
     L.control.scale({ imperial: false }).addTo(map);
@@ -136,6 +149,7 @@ const atlas = (function () {
         '<a href="/static/map-sources.txt" target="_blank">AreaCity · Natural Earth · Leaflet</a>',
       )
       .addTo(map);
+
     let frame;
     map.on("dragstart zoomstart", () => {
       if (!fitting) userMoved = true;
@@ -145,38 +159,39 @@ const atlas = (function () {
       frame = requestAnimationFrame(paint);
     });
     const observer = new ResizeObserver(() => {
-      if (get("map").clientWidth) {
+      if ($("map").clientWidth) {
         map.invalidateSize();
         if (!userMoved) frameMap();
         paint();
       }
     });
-    observer.observe(get("map"));
-    get("overview").onclick = () => {
+    observer.observe($("map"));
+    $("overview").onclick = () => {
       all = true;
       userMoved = false;
       renderMap();
       frameMap();
     };
-    get("refocus").onclick = () => {
+    $("refocus").onclick = () => {
       all = false;
       userMoved = false;
       renderMap();
       frameMap();
     };
-    get("places").onclick = (e) => {
+    $("places").onclick = (e) => {
       const b = e.target.closest("button");
       if (b) {
         select(matches[Number(b.dataset.point)]);
-        get("geoView").scrollTop = 0;
+        $("geoView").scrollTop = 0;
       }
     };
   }
-  // 给定起点、方位和公里数，求球面终点。经度保持在起点所在的连续世界内。
+
+  // 给定起点、方位和公里数，求球面终点。
   function endpoint([lat, lon], bearing, km) {
-    const a = lat * rad,
-      b = bearing * rad,
-      d = km / 6371;
+    const a = lat * rad;
+    const b = bearing * rad;
+    const d = km / 6371;
     const y = Math.asin(Math.sin(a) * Math.cos(d) + Math.cos(a) * Math.sin(d) * Math.cos(b));
     const x = Math.atan2(
       Math.sin(b) * Math.sin(d) * Math.cos(a),
@@ -184,8 +199,9 @@ const atlas = (function () {
     );
     return [y / rad, lon + x / rad];
   }
+
   function frameMap() {
-    if (!map || !get("map").clientWidth) return;
+    if (!map || !$("map").clientWidth) return;
     fitting = true;
     try {
       map.invalidateSize();
@@ -213,6 +229,7 @@ const atlas = (function () {
       fitting = false;
     }
   }
+
   function describe(p) {
     return p.simulated
       ? "模拟范围"
@@ -224,6 +241,7 @@ const atlas = (function () {
           ? "区县参考点"
           : "未定位";
   }
+
   function locate(p) {
     const county = data.centers[p.region.slice(0, 6)];
     const matched = county && p.location.split(" ").includes(county[0]);
@@ -239,19 +257,20 @@ const atlas = (function () {
         .join(" · "),
     };
   }
+
   function renderMap() {
     markers.clearLayers();
     overlays.clearLayers();
     const p = selection;
     const total = matches.reduce((s, m) => s + m.n, 0);
     const missing = matches.reduce((s, m) => s + (m.center ? 0 : m.n), 0);
-    get("located").textContent = `${total - missing} 条已定位 · ${missing} 条未定位`;
-    get("refocus").disabled = !p?.center;
-    get("overview").disabled = missing === total;
-    get("key").innerHTML = p?.center
+    $("located").textContent = `${total - missing} 条已定位 · ${missing} 条未定位`;
+    $("refocus").disabled = !p?.center;
+    $("overview").disabled = missing === total;
+    $("key").innerHTML = p?.center
       ? `<span class="pointKey"></span>位置${p.radii.length ? '<span class="areaKey"></span>' + describe(p) : " · " + describe(p)}`
       : "";
-    get("focusInfo").innerHTML = p
+    $("focusInfo").innerHTML = p
       ? `<div class="locationName"><strong>${esc(p.name)}</strong><span>${describe(p)}</span></div>
   <p>${esc(p.location)}</p>
   <div class="kv"><span>最近发生时间</span><b>${p.occurred}</b></div>
@@ -262,8 +281,8 @@ const atlas = (function () {
   ${p.radii.length ? `<div class="kv"><span>外圈覆盖面积</span><b>约 ${(4 * Math.PI * 6371 ** 2 * Math.sin(p.radii.at(-1) / 12742) ** 2).toLocaleString("zh-CN", { maximumSignificantDigits: 5 })} 平方千米</b></div>` : ""}
   <div class="row"><b>${p.n} 条报送</b><span class="space"></span><button id="mapDetail" class="link">查看详情 ›</button></div>`
       : "<p>当前条件下没有灾情记录</p>";
-    if (p) get("mapDetail").onclick = () => detail(p.id);
-    get("places").innerHTML = matches
+    if (p) $("mapDetail").onclick = () => onOpenDetail(p.id);
+    $("places").innerHTML = matches
       .map((m, i) => {
         const city = m.location.split(" ")[1];
         const title = city ? m.name + " · " + city : m.name;
@@ -284,7 +303,6 @@ const atlas = (function () {
         .on("click", () => select(m))
         .addTo(markers);
     }
-    // 全览仅画各组最外圈，远距离时避免三层标注重叠。
     if (all) {
       for (const m of matches) {
         if (!m.center || !m.radii.length) continue;
@@ -298,7 +316,7 @@ const atlas = (function () {
           interactive: false,
         }).addTo(overlays);
       }
-      get("key").innerHTML =
+      $("key").innerHTML =
         '<span class="pointKey"></span>位置' +
         (matches.some((m) => m.radii.length) ? '<span class="areaKey"></span>各组外圈' : "");
       return;
@@ -329,6 +347,7 @@ const atlas = (function () {
       }).addTo(overlays);
     }
   }
+
   function select(p) {
     selection = p;
     all = false;
@@ -336,6 +355,7 @@ const atlas = (function () {
     renderMap();
     frameMap();
   }
+
   async function show(points, query) {
     const id = ++request;
     if (!data) {
@@ -343,12 +363,12 @@ const atlas = (function () {
         const response = await fetch("/static/atlas.json");
         if (!response.ok) throw new Error("HTTP " + response.status);
         data = prepare(await response.json());
-      } catch (e) {
-        get("focusInfo").textContent = "底图读取失败，请核对 static/atlas.json 后刷新";
+      } catch {
+        $("focusInfo").textContent = "底图读取失败，请核对 static/atlas.json 后刷新";
         return;
       }
     }
-    if (id !== request || get("geoView").hidden) return;
+    if (id !== request || $("geoView").hidden) return;
     if (!map) build();
     map.invalidateSize();
     matches = points.map(locate);
@@ -367,10 +387,9 @@ const atlas = (function () {
       userMoved = false;
     }
     renderMap();
-    if (!retain) {
-      frameMap();
-    }
+    if (!retain) frameMap();
     paint();
   }
+
   return { show };
-})();
+}

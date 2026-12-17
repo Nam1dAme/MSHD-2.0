@@ -18,16 +18,7 @@ def main():
     files = [
         root / f
         for f in [
-            "app.py",
-            "store.py",
-            "ingest.py",
-            "codec.py",
-            "seed.py",
-            "schema.sql",
-            "start.cmd",
-            "demo.cmd",
-            "start.sh",
-            "demo.sh",
+            "pyproject.toml",
             "requirements.txt",
             "README.md",
             "data/regions.db",
@@ -38,7 +29,7 @@ def main():
             "tests/perf.py",
         ]
     ]
-    for folder in ["static", "lib/vendor", "samples"]:
+    for folder in ["mshd", "static", "lib/vendor", "samples", "scripts/launch"]:
         files.extend(
             f
             for f in (root / folder).rglob("*")

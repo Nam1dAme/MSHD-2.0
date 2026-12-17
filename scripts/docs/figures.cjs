@@ -22,10 +22,13 @@ const launch = async () => {
       viewport: { width: 1024, height: 900 },
       deviceScaleFactor: 2,
     });
-    fs.mkdirSync("tmp/fig", { recursive: true });
-    for (const file of fs.readdirSync("docs/fig").filter((f) => f.endsWith(".svg"))) {
-      await page.goto(pathToFileURL(path.resolve("docs/fig", file)).href);
-      await page.locator("svg").screenshot({ path: "tmp/fig/" + file.replace(/svg$/, "png") });
+    const root = path.resolve(__dirname, "../..");
+    const figDir = path.join(root, "docs", "fig");
+    const outDir = path.join(root, "tmp", "fig");
+    fs.mkdirSync(outDir, { recursive: true });
+    for (const file of fs.readdirSync(figDir).filter((f) => f.endsWith(".svg"))) {
+      await page.goto(pathToFileURL(path.join(figDir, file)).href);
+      await page.locator("svg").screenshot({ path: path.join(outDir, file.replace(/svg$/, "png")) });
     }
   } finally {
     await browser.close();

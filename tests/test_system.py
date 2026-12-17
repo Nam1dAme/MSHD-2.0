@@ -12,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-import app, codec, store, seed
-from seed import SAMPLE, SAMPLES
+from mshd import app, codec, seed, store
+from mshd.seed import SAMPLE, SAMPLES
 from werkzeug.datastructures import MultiDict
 
 
@@ -217,14 +217,14 @@ class System(unittest.TestCase):
 
     # 固定时钟分别检查到期前一秒和恰好到期时的结果。
     def test_12_retention(self):
-        with patch("store.time.time", return_value=1000000):
+        with patch("mshd.store.time.time", return_value=1000000):
             self.upload(*list(SAMPLES.glob("632*")), mode="media")
-        with patch("store.time.time", return_value=1000000 + 172799):
+        with patch("mshd.store.time.time", return_value=1000000 + 172799):
             self.add()
             self.assertEqual(
                 self.c.post("/api/expire", json={"confirm": True}).json["expired"], 0
             )
-        with patch("store.time.time", return_value=1000000 + 172800):
+        with patch("mshd.store.time.time", return_value=1000000 + 172800):
             self.assertEqual(self.c.post("/api/expire", json={}).status_code, 400)
             self.assertEqual(
                 self.c.post("/api/expire", json={"confirm": True}).json["expired"], 3
@@ -337,7 +337,7 @@ class System(unittest.TestCase):
                 self.assertEqual(self.c.get("/api/reports/"+point["id"]).json["region"],point["region"])
         db = store.connect(self.path)
         self.addCleanup(db.close)
-        with patch("store.time.time",return_value=4_000_000_000):
+        with patch("mshd.store.time.time", return_value=4_000_000_000):
             self.assertEqual(store.expire(db, 2), 97)
         self.assertEqual(db.execute("SELECT count(*) FROM report_geo").fetchone()[0], 0)
 
@@ -384,9 +384,14 @@ class System(unittest.TestCase):
             self.assertIn("max-age=", static_res.headers.get("Cache-Control", ""))
         api_res = self.c.get("/api/health")
         self.assertEqual(api_res.headers.get("Cache-Control"), "no-store")
-        # 4. 带省级前缀的无空格中文区划检索与精确匹配均正常返回。
+        # 4. 带省级前缀的无空格中文区划检索与前端 ES Module 入口均正常返回。
         reg = self.c.get("/api/regions", query_string={"q": "青海省玛多县"}).json
         self.assertTrue(any(r["code"].startswith("632626") for r in reg))
+        with self.c.get("/") as home_res:
+            self.assertEqual(home_res.status_code, 200)
+            self.assertIn(b"/static/js/main.js", home_res.data)
+        with self.c.get("/static/js/main.js") as js_res:
+            self.assertEqual(js_res.status_code, 200)
 
 
 if __name__ == "__main__":

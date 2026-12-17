@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mshd"
+version = "2.0.0"
+description = "多源异构灾情数据一体化编码管理系统（MSHD 2.0）"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "Flask==3.1.2",
+    "waitress==3.0.2",
+    "xlrd==2.0.2",
+    "openpyxl==3.1.5",
+    "defusedxml==0.7.1",
+]
+
+[project.scripts]
+mshd = "mshd.app:main"
+
+[tool.setuptools.packages.find]
+include = ["mshd*"]
+
+[tool.setuptools.package-data]
+mshd = ["schema.sql"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+exclude = ["lib", "tmp", "dist", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]

@@ -4,7 +4,7 @@ Happy paths only. This independent in-memory model is not the serving code.
 
 from datetime import datetime
 from collections import Counter
-import codec
+from mshd import codec
 
 
 # 按各段长度移动游标，用另一种拆分方法核对固定切片。

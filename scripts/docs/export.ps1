@@ -1,7 +1,7 @@
-param([string]$Filter = '*')
+﻿param([string]$Filter = '*')
 # 使用本机 Word 更新目录和页码，导出前关闭宏和交互提示。
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $target = Join-Path $root 'tmp\word'
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 $word = New-Object -ComObject Word.Application

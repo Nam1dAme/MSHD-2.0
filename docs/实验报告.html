@@ -1739,8 +1739,8 @@ Invoke-RestMethod &quot;$base/reports/$code&quot;
 <p>以外圈半径 r 和地球半径 R 计算球冠面积，公式为 4πR²sin²(r/2R)。例如 80 千米外圈约为 20106 平方千米。该值表示圆形范围的几何面积，不能直接解释为实测损毁面积。全览只保留每组最外圈，避免多个距离标注遮挡。点击任意标记恢复该组的分层视图。</p>
 </section><section id="p5"><a href="#top">返回目录</a><h1>第 5 册　模块代码与配置管理</h1><h2>1 代码从哪里读起</h2>
 <h3>1.1 项目目录</h3>
-<p>在项目根目录运行 app.py，网页和接口共用这套程序。static 目录保存页面及交互代码，tests 目录保存用例，scripts 目录提供建库、备份和发布工具。打开源文件就能看到中文注释。演示模式和正式模式的区别在于打开哪个业务库，两个入口都调用 app.py。</p>
-<p>首次打开项目，可先读 codec.py 中的 decode，再看 store.py 中的 insert，最后看 app.py 的 upload。以一行表格数据为例，先了解“这条编号是什么意思”，再看“它怎样存到数据库”和“用户从哪里把它送进来”。</p>
+<p>在项目根目录执行 <code>python -B -m mshd</code> 启动服务（Windows 也可双击 <code>scripts/launch/start.cmd</code>，演示模式加 <code>--demo</code>）。核心后端按职责组织在 <code>mshd/</code> 包中（<code>config.py</code>、<code>codec.py</code>、<code>ingest.py</code>、<code>store.py</code>、<code>seed.py</code>、<code>schema.sql</code>、<code>app.py</code> 及 <code>routes/</code> 路由蓝图），前端采用原生 ES Modules 放在 <code>static/js/</code>，运维、打包与文档脚本统一收拢在 <code>scripts/</code> 下，测试用例在 <code>tests/</code> 中。</p>
+<p>首次打开项目，可先读 <code>mshd/codec.py</code> 中的 <code>decode</code>，再看 <code>mshd/store.py</code> 中的 <code>insert</code>，最后看 <code>mshd/routes/reports.py</code> 的 <code>upload</code>。以一行表格数据为例，先了解“这条编号是什么意思”，再看“它怎样存到数据库”和“用户从哪里把它送进来”。</p>
 <h3>1.2 按操作定位代码</h3>
 <table>
 <thead>
@@ -1753,53 +1753,53 @@ Invoke-RestMethod &quot;$base/reports/$code&quot;
 <tbody>
 <tr>
   <td>输入编号解析</td>
-  <td>static/app.js 的 translate</td>
-  <td>app.py 的 translate 调用 codec.decode</td>
+  <td>static/js/modals.js 的 openCodecTool</td>
+  <td>mshd/routes/codec_api.py 调用 mshd/codec.py 的 decode</td>
 </tr>
 <tr>
   <td>输入村名</td>
-  <td>app.py 的 regions</td>
-  <td>数字前缀和中文地名使用两条查询路径</td>
+  <td>mshd/routes/codec_api.py 的 regions</td>
+  <td>数字前缀、省级范围与中文地名路径并带只读缓存</td>
 </tr>
 <tr>
   <td>录入文字</td>
-  <td>app.py 的 reports</td>
-  <td>store.insert 检查 ID、说明和载体</td>
+  <td>mshd/routes/reports.py 的 reports</td>
+  <td>mshd/store.py 的 insert 检查 ID、说明、位置和载体</td>
 </tr>
 <tr>
   <td>上传表格</td>
-  <td>app.py 的 upload</td>
-  <td>ingest.spreadsheet 调用 rows 读首表</td>
+  <td>mshd/routes/reports.py 的 upload</td>
+  <td>mshd/ingest.py 的 spreadsheet 调用 rows 读首表</td>
 </tr>
 <tr>
   <td>选择图片</td>
-  <td>ingest.py 的 media</td>
-  <td>查 FORMATS，核对第 30 位和文件头</td>
+  <td>mshd/ingest.py 的 media</td>
+  <td>查 FORMATS，核对第 30 位和文件头魔数</td>
 </tr>
 <tr>
   <td>点击分类</td>
-  <td>static/app.js 的 categories 与 setup</td>
-  <td>apply 重新筛选，load 获取统计、地图点位和明细</td>
+  <td>static/js/table.js 的 renderCategories</td>
+  <td>static/js/main.js 的 apply/load 同步刷新统计、地图与明细</td>
 </tr>
 <tr>
   <td>修改说明或位置</td>
-  <td>app.py 的 report</td>
+  <td>mshd/routes/reports.py 的 report</td>
   <td>按编号更新 reports/report_geo，随后调用 store.log</td>
 </tr>
 <tr>
   <td>清理到期数据</td>
-  <td>app.py 的 expire</td>
-  <td>调用 store.expire，按 received 删除</td>
+  <td>mshd/routes/admin.py 的 expire</td>
+  <td>调用 mshd/store.py 的 expire，按 received 删除</td>
 </tr>
 <tr>
   <td>下载 CSV</td>
-  <td>app.py 的 export</td>
+  <td>mshd/routes/reports.py 的 export</td>
   <td>store.search 取全部结果，ingest.export 写列</td>
 </tr>
 </tbody>
 </table>
 <h3>1.3 先运行再对照</h3>
-<p>在项目根目录执行 python -B app.py --demo。若已有服务占用 8066 端口，先设置另一个端口。在浏览器解析默认编号，按上表依次查看编码工具、接口、字典和区划查询，能从同一条输入跟到最终显示结果。</p>
+<p>在项目根目录执行 <code>python -B -m mshd --demo</code>。若已有服务占用 8066 端口，先设置 <code>MSHD_PORT</code>。在浏览器解析默认编号，按上表依次查看编码工具、接口、字典和区划查询，能从同一条输入跟到最终显示结果。</p>
 <hr />
 <h2>2 关键代码说明</h2>
 <h3>2.1 编码下标为什么要减一</h3>
@@ -1899,9 +1899,9 @@ Invoke-RestMethod &quot;$base/reports/$code&quot;
 <pre><code class="language-powershell">Set-Location &lt;项目根目录&gt;
 python -B tests/test_system.py
 $env:MSHD_PORT = '8067'
-python -B app.py --demo
+python -B -m mshd --demo
 </code></pre>
-<p>在浏览器打开 http://127.0.0.1:8067/ 。检查结束后按 Ctrl+C。要从空库录入，请在同一目录执行 python -B app.py。程序会使用 reports.db，演示库 demo.db 仍保留在原位置。</p>
+<p>在浏览器打开 http://127.0.0.1:8067/ 。检查结束后按 Ctrl+C。要从空库录入，请在同一目录执行 <code>python -B -m mshd</code>。程序会使用 reports.db，演示库 demo.db 仍保留在原位置。</p>
 <h3>4.2 哪些文件要一起更新</h3>
 <table>
 <thead>
@@ -1949,18 +1949,18 @@ python -B app.py --demo
 pip install -r requirements.txt -t lib/vendor
 python -B scripts/package.py
 python -B tests/release.py
-python -B tools/bundle.py
+python -B scripts/bundle.py
 </code></pre>
-<p>发布测试会在 tmp 下建立独立目录，先检查压缩包，然后启动空库、写入一条、在线备份、停止并恢复，最后启动演示模式。看到 PASS clean release smoke test 后，再运行 tools/bundle.py 生成完整实验交付包 dist/MSHD-2.0-Lab.zip。</p>
+<p>发布测试会在 tmp 下建立独立目录，先检查压缩包，然后启动空库、写入一条、在线备份、停止并恢复，最后启动演示模式。看到 PASS clean release smoke test 后，再运行 scripts/bundle.py 生成完整实验交付包 dist/MSHD-2.0-Lab.zip。</p>
 <h3>5.2 区划和样例的维护</h3>
 <p>当前部署包已经包含区划库。只有在课程区划表发生变化时，才需要把原始工作簿路径传给 scripts/regions.py。重建时逐张读取并释放工作表，先写临时数据库。换库前停服务并保留旧文件，换库后查看 evidence/regions.json 中的总数、唯一数和抽查结果。</p>
 <p>样例可由 scripts/samples.py 制作。这个开发工具还需要 Pillow 和 FFmpeg。若换成自己的练习文件，文件名应使用 36 位编码，扩展名与载体要一致。若改变了演示样例数量，需要同时修改依赖固定计数的测试。</p>
 <hr />
 <h3>5.3 文档文件</h3>
 <p>docs 下的 Markdown 用于修改正文，word 子目录保存七个分册，fig 子目录保存可编辑的 SVG。Word 工具只读取参考文档的页面尺寸和样式。导出前更新目录，检查表头是否重复、插图是否清晰，以及步骤中的路径能否在解压后使用。</p>
-<p>当前报告统一使用 tools 下的分册（tools/word.py）、目录导出（tools/export.ps1）、合订（tools/report.py）与校验工具（tools/check_docs.py），页数以实际排版为准。</p>
+<p>当前报告统一使用 scripts/docs 下的图表（diagrams.py）、分册（word.py）、目录导出（export.ps1）、合订（report.py）与校验工具（check_docs.py），页数以实际排版为准。</p>
 <h3>5.4 地图资源与代码变更</h3>
-<p>页面保留原有的 API、编解码、媒体取件和令牌流程。static/app.js 维护共享筛选条件，static/map.js 管理位置匹配、图层和地图视口。store.py 负责空间字段校验和同一快照的统计。修改空间字段要同时核查写入、更新、清理及恢复。地图样例只由 seed.py 向新演示库写入。</p>
+<p>页面保留原有的 API、编解码、媒体取件和令牌流程。前端拆分为 static/js 下的原生 ES Modules（main / api / state / charts / table / modals / map），其中 static/js/map.js 管理位置匹配、离线矢量图层和地图视口。mshd/store.py 负责空间字段校验和同一快照的统计。修改空间字段要同时核查写入、更新、清理及恢复。地图样例只由 mshd/seed.py 向新演示库写入。</p>
 <p>构建时把区县索引和简化地理图层放入 static 目录，随服务一起发布。地名及区划参考点采用 AreaCity 三级数据，路网、湖泊和河流采用 Natural Earth 1:1000 万数据。更新后核查玛多县、东城区的匹配结果、图层来源和比例尺。地图用于课程展示，缩放不会增加底图精度。</p>
 <p>运行时使用 Leaflet 1.9.4 和本地 atlas.json。构建工具 tools/map_data.py 从原始数据生成区划索引、道路、水系和标注。源文件清单及使用说明见 static/map-sources.txt。参考点采用 GCJ-02，录入坐标采用 WGS84。两者之间可能存在数百米偏差，底图仅供区域定位。</p>
 </section><section id="p6"><a href="#top">返回目录</a><h1>第 6 册　软件测试计划与报告</h1><h2>1 测试计划</h2>

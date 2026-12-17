@@ -49,7 +49,7 @@ def main():
         # 依次验证空库写入、恢复后重启和独立演示模式。
         for args in ([], [], ["--demo"]):
             p = subprocess.Popen(
-                [sys.executable, "-B", "-S", "app.py", *args], env=env, cwd=tmp
+                [sys.executable, "-B", "-S", "-m", "mshd", *args], env=env, cwd=tmp
             )
             try:
                 for _ in range(100):

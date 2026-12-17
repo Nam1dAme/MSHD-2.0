@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 import pymupdf as pdf
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 

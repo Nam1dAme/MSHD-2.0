@@ -24,7 +24,7 @@ def collect():
             if path.read_bytes() != package.read(name):
                 raise ValueError(f"请先重新生成部署包，文件已变化 {name}")
             files.add(path)
-    for folder in ("docs", "scripts", "tests", "tools", "evidence"):
+    for folder in ("docs", "scripts", "tests", "evidence"):
         files.update(
             path
             for path in (ROOT / folder).rglob("*")
@@ -48,7 +48,7 @@ def main():
         names = package.namelist()
         assert len([s for s in names if s.endswith(".docx")]) == 7
         assert [s for s in names if s.endswith(".db")] == ["data/regions.db"]
-        assert "docs/实验报告.pdf" in names and "app.py" in names
+        assert "docs/实验报告.pdf" in names and "mshd/__init__.py" in names
     digest = hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()
     (DIST / "Lab-SHA256.txt").write_text(f"{digest}  {ARCHIVE.name}\n", encoding="ascii")
     print(len(files), "files verified", digest)

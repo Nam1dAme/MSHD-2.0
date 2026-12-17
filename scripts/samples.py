@@ -13,7 +13,7 @@ vendor = root / "lib/vendor"
 if vendor.is_dir():
     sys.path.append(str(vendor))
 import openpyxl
-from seed import SAMPLE, SAMPLES
+from mshd.seed import SAMPLE, SAMPLES
 
 
 def ff(*args):

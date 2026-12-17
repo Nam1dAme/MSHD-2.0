@@ -1,33 +1,37 @@
-"""Persistence, query projection and lifecycle operations."""
+"""持久化存储、条件检索、空间范围聚合与生命周期淘汰。"""
+
+from __future__ import annotations
 
 import contextlib
 import json
 import math
-import os
 import sqlite3
 import time
 from datetime import date
 from pathlib import Path
-from codec import decode, BOOK
+from typing import Any, Iterator, Mapping, Sequence
 
-ROOT = Path(__file__).resolve().parent
+from mshd.codec import BOOK, decode
+from mshd.config import (
+    MAX_DESC,
+    MIN_AUDIT_RETENTION_DAYS,
+    SCHEMA_PATH,
+    regions_db_path,
+)
+
 # 列表只查元数据。大附件按 ID 单独读取，减少分页与汇总时的内存占用。
-COLS = "id,region,province,location,occurred,source,source_group,origin,carrier,form,category,kind,subtype,metric,desc,received,ext,mime"
-MAX_DESC = 2000
+COLS = (
+    "id,region,province,location,occurred,source,source_group,origin,"
+    "carrier,form,category,kind,subtype,metric,desc,received,ext,mime"
+)
 
 
 class Conflict(ValueError):
-    pass
-
-
-def regions_db_path():
-    """允许通过 MSHD_REGIONS_DB 指定只读区划库路径。"""
-    custom = os.getenv("MSHD_REGIONS_DB", "").strip()
-    return Path(custom).resolve() if custom else (ROOT / "data/regions.db").resolve()
+    """主键冲突异常（HTTP 409）。"""
 
 
 @contextlib.contextmanager
-def write_tx(db):
+def write_tx(db: sqlite3.Connection) -> Iterator[None]:
     """使用 BEGIN IMMEDIATE 获取写锁，避免并发升级写锁触发瞬时 SQLITE_BUSY。"""
     db.execute("BEGIN IMMEDIATE")
     try:
@@ -38,8 +42,8 @@ def write_tx(db):
         raise
 
 
-# 业务库可写。区划库按只读静态文件挂载，运行期间不能原地替换。
-def connect(path):
+def connect(path: Path | str) -> sqlite3.Connection:
+    """连接可写业务库并挂载只读区划库（geo）。"""
     target = Path(path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(
@@ -58,40 +62,40 @@ def connect(path):
     return db
 
 
-# 首次运行时建表和索引，已有业务库重复启动时保留原记录。
-def init(path):
+def init(path: Path | str) -> None:
+    """首次运行时建表和索引，已有业务库重复启动时保留原记录。"""
     db = connect(path)
     try:
         db.execute("PRAGMA main.auto_vacuum=INCREMENTAL")
         db.execute("PRAGMA main.journal_mode=WAL")
-        db.executescript((ROOT / "schema.sql").read_text(encoding="utf8"))
+        db.executescript(SCHEMA_PATH.read_text(encoding="utf8"))
     finally:
         db.close()
 
 
-# 由外层事务统一提交，避免业务操作回滚后留下成功日志。
-def log(db, action, target, count):
+def log(db: sqlite3.Connection, action: str, target: str | None, count: int) -> None:
+    """记录审计日志，由外层事务统一提交。"""
     db.execute(
         "INSERT INTO audit(action,target,amount,stamp) VALUES(?,?,?,?)",
         (action, target, count, int(time.time())),
     )
 
 
-# 允许说明暂缺，拒绝空字符和超过上限的文本。
-def description(value):
+def description(value: Any) -> str:
+    """校验指标描述文本，允许空字符串，拒绝空字符与超长输入。"""
     if not isinstance(value, str) or len(value) > MAX_DESC or "\x00" in value:
-        raise ValueError("指标描述应为 0 至 2000 字文本")
+        raise ValueError(f"指标描述应为 0 至 {MAX_DESC} 字文本")
     return value.strip()
 
 
-# 整批只提交一次。任意一行失败都会离开事务并回滚已写入的行。
-def insert(db, items):
+def insert(db: sqlite3.Connection, items: Sequence[Mapping[str, Any]]) -> int:
+    """整批原子写入；任意一行校验失败或主键重复均回滚整批。"""
     if not items:
         raise ValueError("没有可写入的数据")
     with write_tx(db):
         for index, item in enumerate(items, 1):
             try:
-                info = decode(item.get("id"), db)
+                info: dict[str, Any] = decode(item.get("id"), db)
                 if (info["carrier"] == "0") != (item.get("payload") is None):
                     raise ValueError("非文字数据请使用文件接入")
                 info.update(
@@ -101,15 +105,13 @@ def insert(db, items):
                     mime=item.get("mime"),
                     payload=item.get("payload"),
                 )
-                # 列名来自固定清单，所有输入值通过命名参数绑定。
                 fields = COLS + ",payload"
                 db.execute(
                     f"INSERT INTO reports({fields}) VALUES({','.join(':' + k for k in fields.split(','))})",
                     info,
                 )
                 if item.get("geo") is not None:
-                    set_geo(db, info["id"], item["geo"], item.get("simulated", False))
-            # 让主键约束裁决并发冲突。表格错误优先报告原始行号。
+                    set_geo(db, info["id"], item["geo"], bool(item.get("simulated", False)))
             except sqlite3.IntegrityError as exc:
                 raise Conflict(
                     f"第 {item.get('line', index)} 条（行）ID 重复，整批未写入"
@@ -120,27 +122,27 @@ def insert(db, items):
     return len(items)
 
 
-# 按入库秒数判断有效期，恰好到期也删除。震情发生时间不影响留存。
-def expire(db, days):
+def expire(db: sqlite3.Connection, days: int) -> int:
+    """按入库时间淘汰超期记录并裁剪旧审计日志，删除后触发增量空间回收。"""
     with write_tx(db):
         n = db.execute(
             "DELETE FROM reports WHERE received<=?", (int(time.time()) - 86400 * days,)
         ).rowcount
         if n:
             log(db, "expire", None, n)
-        # 日志至少保留 90 天，便于追查已经清理的批次。
         db.execute(
-            "DELETE FROM audit WHERE stamp<=?", (int(time.time()) - 86400 * max(days, 90),)
+            "DELETE FROM audit WHERE stamp<=?",
+            (int(time.time()) - 86400 * max(days, MIN_AUDIT_RETENTION_DAYS),),
         )
     if n:
         db.execute("PRAGMA main.incremental_vacuum")
     return n
 
 
-# 为统计、分页与导出拼出同一组条件。表单值只进入参数列表。
-def predicate(args):
+def predicate(args: Mapping[str, Any]) -> tuple[str, list[Any]]:
+    """为统计、分页与导出构造统一的参数化 WHERE 子句。"""
     conditions = ["1=1"]
-    params = []
+    params: list[Any] = []
     for key, table in [
         ("source", "sources"),
         ("category", "categories"),
@@ -153,8 +155,7 @@ def predicate(args):
                 raise ValueError("筛选代码无效")
             conditions.append(key + "=?")
             params.append(value)
-    q = args.get("q", "").strip()
-    # 关键词只需命中一列，日期、来源等条件仍须同时满足。
+    q = str(args.get("q", "")).strip()
     if q:
         if len(q) > 100:
             raise ValueError("关键词最长 100 字")
@@ -175,8 +176,10 @@ def predicate(args):
     return " FROM reports WHERE " + " AND ".join(conditions), params
 
 
-# 导出返回游标。列表返回汇总、分组结果和当前页，并确保关闭只读快照事务。
-def search(db, args, all_rows=False):
+def search(
+    db: sqlite3.Connection, args: Mapping[str, Any], all_rows: bool = False
+) -> sqlite3.Cursor | dict[str, Any]:
+    """导出返回游标；列表查询在一致只读快照内汇总统计、分组、分页明细与地图点位。"""
     where, params = predicate(args)
     query = f"SELECT {COLS}" + where + " ORDER BY occurred DESC,id"
     if all_rows:
@@ -187,7 +190,6 @@ def search(db, args, all_rows=False):
         raise ValueError("分页参数应为整数") from None
     if not 1 <= size <= 100 or not 1 <= page <= 10**8:
         raise ValueError("分页参数超出范围")
-    # 固定读快照，避免两次查询之间有新报送导致计数与明细不符；完成后显式释放。
     db.execute("BEGIN")
     try:
         summary = db.execute(
@@ -196,8 +198,7 @@ def search(db, args, all_rows=False):
             params,
         ).fetchone()
 
-        # 分组列和排序表达式由下方调用点固定，不能直接传入用户参数。
-        def groups(field, order="n DESC", limit=10):
+        def groups(field: str, order: str = "n DESC", limit: int = 10) -> list[dict[str, Any]]:
             sql = (
                 f"SELECT {field} label,count(*) n"
                 + where
@@ -206,7 +207,7 @@ def search(db, args, all_rows=False):
             return [dict(r) for r in db.execute(sql, params)]
 
         rows = db.execute(query + " LIMIT ? OFFSET ?", params + [size, (page - 1) * size])
-        result = dict(
+        result: dict[str, Any] = dict(
             summary=dict(summary),
             kinds=groups("kind"),
             areas=groups("province", limit=40),
@@ -222,8 +223,10 @@ def search(db, args, all_rows=False):
         db.rollback()
 
 
-def set_geo(db, code, geo, simulated=False):
-    """由调用方控制事务。只允许明确报送的数值，不从灾情描述猜测半径。"""
+def set_geo(
+    db: sqlite3.Connection, code: str, geo: Any, simulated: bool = False
+) -> None:
+    """由调用方控制事务。校验并写入可选 WGS84 坐标与最多三层递增半径。"""
     if geo is None:
         db.execute("DELETE FROM report_geo WHERE report_id=?", (code,))
         return
@@ -231,7 +234,7 @@ def set_geo(db, code, geo, simulated=False):
         raise ValueError("位置仅接受 lon、lat 和 radii")
     lon, lat, radii = geo.get("lon"), geo.get("lat"), geo.get("radii", [])
 
-    def number(x):
+    def number(x: Any) -> bool:
         return type(x) in (int, float) and -1000 <= x <= 1000 and math.isfinite(x)
 
     if not (number(lon) and -180 <= lon <= 180 and number(lat) and -85 <= lat <= 85):
@@ -246,15 +249,23 @@ def set_geo(db, code, geo, simulated=False):
     )
 
 
-def get_geo(db, code):
+def get_geo(db: sqlite3.Connection, code: str) -> dict[str, Any] | None:
+    """读取单条报送的空间坐标与半径范围。"""
     row = db.execute("SELECT * FROM report_geo WHERE report_id=?", (code,)).fetchone()
     if row:
-        return dict(lon=row["lon"], lat=row["lat"], radii=json.loads(row["radii"]),
-                    simulated=bool(row["simulated"]))
+        return dict(
+            lon=row["lon"],
+            lat=row["lat"],
+            radii=json.loads(row["radii"]),
+            simulated=bool(row["simulated"]),
+        )
+    return None
 
 
-def map_groups(db, where, params):
-    """对全部命中记录分组。每组带最新一条的编号，避免翻页时标记改变。"""
+def map_groups(
+    db: sqlite3.Connection, where: str, params: Sequence[Any]
+) -> list[dict[str, Any]]:
+    """对全部命中记录按位置分组，保留每组最新一条编号，避免翻页时地图标记变化。"""
     sql = f"""
         WITH matched AS (
             SELECT id,region,location,occurred,origin,kind,subtype,metric {where}
@@ -267,11 +278,11 @@ def map_groups(db, where, params):
         )
         SELECT * FROM ranked WHERE rn=1 ORDER BY occurred DESC,id
     """
-    groups = []
+    result: list[dict[str, Any]] = []
     for row in db.execute(sql, params):
         point = dict(row)
         del point["rn"]
         point["radii"] = json.loads(row["radii"] or "[]")
         point["simulated"] = bool(row["simulated"])
-        groups.append(point)
-    return groups
+        result.append(point)
+    return result

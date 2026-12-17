@@ -9,8 +9,7 @@ from threading import Thread
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-import app
-import seed
+from mshd import app, seed
 from waitress import create_server
 
 

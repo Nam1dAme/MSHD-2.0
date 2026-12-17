@@ -1,16 +1,20 @@
-"""Deterministic, fictional demonstration fixtures."""
+"""确定性模拟演示数据装载，仅用于 --demo 独立演示库。"""
+
+from __future__ import annotations
 
 from datetime import datetime, timedelta
 from pathlib import Path
-import store
-import ingest
+from typing import Any
+
+from mshd import ingest, store
+from mshd.config import SAMPLES_DIR
 
 SAMPLE = "632626200206202105220204001010302001"
-SAMPLES = Path(__file__).resolve().parent / "samples"
+SAMPLES = SAMPLES_DIR
 
 
-# 演示库已记录操作时直接返回，避免重启覆盖用户演示过程。
-def load(path):
+def load(path: Path | str) -> None:
+    """若演示库已有审计记录则直接返回，避免重启覆盖演练过程。"""
     db = store.connect(path)
     try:
         if db.execute("SELECT 1 FROM audit LIMIT 1").fetchone():
@@ -39,21 +43,18 @@ def load(path):
             ("303003", "轻微"),
             ("402001", "3 处"),
         ]
-        items = []
-        # 同一时间和地点可以有多份报送。固定数量和顺序使统计用例可重复。
+        items: list[dict[str, Any]] = []
         for day, n in enumerate([3, 5, 4, 8, 6, 10, 7, 12, 8, 4, 7, 6, 9, 5]):
             for j in range(n):
-                time = datetime(2021, 5, 22, 2, 4) - timedelta(days=day, hours=j // 3)
-                prefix = regions[(day + j // 3) % 8] + time.strftime("%Y%m%d%H%M%S")
+                moment = datetime(2021, 5, 22, 2, 4) - timedelta(days=day, hours=j // 3)
+                prefix = regions[(day + j // 3) % 8] + moment.strftime("%Y%m%d%H%M%S")
                 suffix, desc = indicators[(day * 3 + j) % len(indicators)]
                 items.append(
                     dict(id=prefix + sources[(j + day) % 9] + "0" + suffix, desc=desc)
                 )
-        # 只预置青海附件，另一组样例留给用户手动导入；按文件名排序以保证确定性。
         for f in sorted(SAMPLES.iterdir(), key=lambda p: p.name):
             if len(f.stem) == 36 and f.stem.startswith(SAMPLE[:26]):
                 items.append(ingest.media(f.name, f.read_bytes(), "演示素材"))
-        # 仅给本批合成报送附加练习位置和半径，不把模拟值写入正式或历史库。
         examples = {
             "632626": (98.21, 34.91, [15, 40, 80]),
             "513201": (102.21, 31.91, [8, 20, 35]),

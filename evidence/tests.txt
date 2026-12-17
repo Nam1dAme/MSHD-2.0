@@ -1,5 +1,5 @@
 ﻿python : test_01_example (__main__.System.test_01_example) ... ok
-At line:2 char:1
+At line:40 char:1
 + python -B -S tests/test_system.py 2>&1 | Out-File -FilePath 'evidence ...
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (test_01_example...example) ... ok:String) [], RemoteException
@@ -25,6 +25,6 @@ test_18_map_groups (__main__.System.test_18_map_groups) ... ok
 test_19_regressions (__main__.System.test_19_regressions) ... ok
 
 ----------------------------------------------------------------------
-Ran 19 tests in 2.746s
+Ran 19 tests in 2.606s
 
 OK

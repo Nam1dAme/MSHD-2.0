@@ -13,7 +13,7 @@ from docx.shared import Cm, Pt, RGBColor
 from PIL import Image
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 OUT = DOCS / "word"
 BLACK = RGBColor(0, 0, 0)

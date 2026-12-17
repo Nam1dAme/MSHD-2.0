@@ -7,7 +7,7 @@
     "test:ui": "node tests/ui.cjs",
     "test:workflow": "python -B tests/workflow.py",
     "test:map": "python -B tests/map_ui.py",
-    "build:figures": "node tools/figures.cjs"
+    "build:figures": "node scripts/docs/figures.cjs"
   },
   "devDependencies": {
     "playwright": "^1.50.0"

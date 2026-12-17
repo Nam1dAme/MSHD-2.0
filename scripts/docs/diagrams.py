@@ -3,7 +3,7 @@
 from pathlib import Path
 from html import escape
 
-D = Path(__file__).resolve().parents[1] / "docs/fig"
+D = Path(__file__).resolve().parents[2] / "docs/fig"
 ink = "#14374b"
 teal = "#00796e"
 

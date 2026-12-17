@@ -278,26 +278,15 @@ nav button:hover,
 summary:hover {
   background: #f5f7fa;
 }
-nav .sub button {
-  padding-left: 45px;
-  height: 39px;
-  margin: 1px 0;
-}
 nav .active {
   background: var(--light);
   color: var(--blue);
   font-weight: 500;
 }
-nav .group {
-  color: var(--blue);
-}
 .navfoot {
   border-top: 1px solid var(--line);
   padding-top: 8px;
   color: var(--gray);
-}
-.rot {
-  transform: rotate(180deg);
 }
 main {
   margin-left: var(--nav);
@@ -736,14 +725,6 @@ dialog > .heading {
   overflow: auto;
   flex: 1;
 }
-dialog footer {
-  border-top: 1px solid var(--line);
-  padding: 16px 24px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  justify-content: flex-end;
-}
 dl {
   display: grid;
   grid-template-columns: 90px 1fr;
@@ -763,10 +744,6 @@ code {
     monospace;
   color: #234779;
 }
-.divider {
-  margin: 20px 0;
-  border-top: 1px solid var(--line);
-}
 #content :is(img, video, audio) {
   max-width: 100%;
   max-height: 245px;
@@ -777,40 +754,6 @@ code {
   line-height: 1.8;
   color: var(--gray);
   margin: 12px 0;
-}
-.tabs {
-  display: flex;
-  border-bottom: 1px solid var(--line);
-  gap: 24px;
-  margin-bottom: 20px;
-}
-.tabs button {
-  height: 37px;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
-}
-.tabs .on {
-  border-color: var(--blue);
-  color: var(--blue);
-}
-.notice {
-  font-size: 13px;
-  color: #526a94;
-  background: #f1f5ff;
-  border-radius: 4px;
-  padding: 11px 13px;
-  margin-bottom: 20px;
-}
-.upload {
-  padding: 30px 12px;
-  border: 1px dashed #aac0e0;
-  border-radius: 4px;
-  background: #fafcff;
-  text-align: center;
-  color: #6b7b90;
-}
-.upload svg {
-  margin: 0 auto 10px;
 }
 .toast {
   position: fixed;
@@ -841,14 +784,11 @@ body.fold {
   justify-content: center;
   padding: 0;
 }
-.fold :is(nav span, nav .chev, .brand b, .brand em, .sub) {
+.fold :is(nav span, .brand b, .brand em) {
   display: none;
 }
 .fold .brand {
   padding-left: 18px;
-}
-.mobile {
-  display: none;
 }
 [hidden] {
   display: none !important;
@@ -1139,13 +1079,7 @@ body.fold {
 .ledger {
   scroll-margin-top: 74px;
 }
-.navfoot button {
-  height: 40px;
-}
 summary::-webkit-details-marker {
-  display: none;
-}
-.closer {
   display: none;
 }
 .data .row {
@@ -1173,11 +1107,14 @@ td .tag {
 }
 @media (min-width: 1200px) and (max-width: 1340px) {
   :root {
-    --side: 206px;
+    --side: 202px;
     --nav: 186px;
   }
   .brand {
     padding-left: 15px;
+  }
+  .collection {
+    padding-inline: 10px;
   }
   .collection td,
   .collection th {
@@ -1188,10 +1125,6 @@ td .tag {
   }
 }
 @media (max-width: 1199px) {
-  .closer {
-    display: flex;
-    margin: 8px 12px 0 auto;
-  }
   .data .tools {
     flex-wrap: nowrap;
   }
@@ -1217,14 +1150,6 @@ td .tag {
   }
   .collection td {
     height: 56px;
-  }
-}
-@media (min-width: 1200px) and (max-width: 1340px) {
-  .collection {
-    padding-inline: 10px;
-  }
-  :root {
-    --side: 202px;
   }
 }
 @media (min-width: 1341px) and (max-width: 1450px) {
@@ -1278,9 +1203,6 @@ textarea {
 }
 
 /* 调整本机应用的侧栏、表单和查询布局 */
-body {
-  --sub: #677487;
-}
 .navlabel {
   font-size: 12px;
   color: #828b9d;

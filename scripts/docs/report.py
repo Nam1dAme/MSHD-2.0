@@ -10,7 +10,7 @@ import mistune
 import pymupdf as pdf
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 PARTS = sorted(DOCS.glob("0*.md"))
 assert len(PARTS) == 7
