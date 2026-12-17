@@ -30,7 +30,7 @@ GPT 普通对话可使用同一套文档及 `AI-PROMPT-HANDBOOK.md` 中 P01；�
 
 ## 每项任务如何开始
 
-1. 在 Projects 认领依赖已满足的 Issue，确认所属 M0–M4、需求编号、验收及允许改动范围。
+1. 在[团队看板](https://github.com/users/Nam1dAme/projects/1/views/2)认领依赖已满足的 Issue，确认所属 M0–M4、需求编号、验收及允许改动范围。
 2. 确认工作区干净，切换 main、`git pull --ff-only origin main`，再创建对应功能分支；不在 main 上开发。
 3. 使用 Prompt 手册 P04/P08 实施和测试；公共 API、数据库或业务规则变更按 P06 先共同确认。
 4. 按 `07-EVIDENCE-GUIDE.md` 收集实际技术素材，更新登记表；按 `AI-USAGE-LOG.md` 记录真实 AI 案例，不收集会议或聊天截图。

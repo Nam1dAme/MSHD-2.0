@@ -6,7 +6,7 @@
 
 **当前处于 M0 原型接管与设计阶段。** [v1.2 公共基准](docs/baseline/README.md)规定后续开发与验收要求，文档版本独立于软件版本。首次参与请先读 [START-HERE](docs/baseline/START-HERE.md)、[AGENTS.md](AGENTS.md) 和 [协作指南](CONTRIBUTING.md)。
 
-- [M0 首批任务与原型实测](docs/baseline/M0-HANDOVER.md) · [GitHub Issues](https://github.com/Nam1dAme/MSHD-2.0/issues) · [里程碑](https://github.com/Nam1dAme/MSHD-2.0/milestones) · [Projects](https://github.com/Nam1dAme/MSHD-2.0/projects)
+- [M0 首批任务与原型实测](docs/baseline/M0-HANDOVER.md) · [GitHub Issues](https://github.com/Nam1dAme/MSHD-2.0/issues) · [里程碑](https://github.com/Nam1dAme/MSHD-2.0/milestones) · [团队看板](https://github.com/users/Nam1dAme/projects/1/views/2)
 - [F01–F19 验收标准](docs/baseline/01-REQUIREMENTS.md) · [M0–M4 门禁](docs/baseline/04-TEAM-PLAN.md) · [公共契约评审](https://github.com/Nam1dAme/MSHD-2.0/issues/9)
 
 > **运行前请注意**　[原型快照](https://github.com/Nam1dAme/MSHD-2.0/tree/prototype-99880d1)的演示数据、地图影响半径、直接删除、过期清理和共享令牌仅供原型验证。正式样本须来自可追溯的官方资料。历史版本与归档、后端角色权限、Excel 导出和 Docker Compose 部署等仍须实现并验收。旧课程报告和截图只作历史参考。

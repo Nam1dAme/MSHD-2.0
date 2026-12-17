@@ -26,7 +26,7 @@ npm install
 
 ## 2. 分支与提交规范
 
-1. 在 [Issues](https://github.com/Nam1dAme/MSHD-2.0/issues) 和 [Projects](https://github.com/Nam1dAme/MSHD-2.0/projects) 确认责任人、优先级、里程碑、依赖和验收标准。按实际状态维护 Backlog / Ready / In Progress / In Review / Testing / Done。阻塞原因写回 Issue。
+1. 在 [Issues](https://github.com/Nam1dAme/MSHD-2.0/issues) 和 [团队看板](https://github.com/users/Nam1dAme/projects/1/views/2) 确认责任人、优先级、里程碑、依赖和验收标准。按实际状态维护 Backlog / Ready / In Progress / In Review / Testing / Done。阻塞原因写回 Issue。
 2. 确认工作区干净，执行 `git switch main`、`git pull --ff-only origin main`，再从最新 main 创建短期分支，例如 `git switch -c docs/2-requirements`。禁止直推或强推 main。
 3. PR 关联 Issue 和需求编号，说明测试、风险和证据。普通 PR 至少一名其他成员批准，公共基准、架构、接口、DDL 和编码规则变更须三人共同确认。涉及公共契约先在 Issue 提案，评审同意后实施，保留决策依据。
 4. CI 通过、评审完成后使用 **Squash and merge**。分支保护只强制最低评审人数，公共变更另核对三人意见。按 [阶段门禁](docs/baseline/04-TEAM-PLAN.md) 独立验收里程碑。

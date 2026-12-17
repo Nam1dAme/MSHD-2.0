@@ -6,6 +6,10 @@
 
 ## 首批任务
 
+[初始化 PR #10](https://github.com/Nam1dAme/MSHD-2.0/pull/10) · [任务清单](https://github.com/users/Nam1dAme/projects/1/views/1) · [团队看板](https://github.com/users/Nam1dAme/projects/1/views/2)
+
+看板仅对获授权的成员开放。请用对应 GitHub 账号接受仓库和看板邀请，核对 Assignees、Milestone、Priority 和 Status。
+
 [Milestones](https://github.com/Nam1dAme/MSHD-2.0/milestones) 按 [所有者指引](OWNER-SETUP.md) 命名，用 M0–M4 对应 [团队计划](04-TEAM-PLAN.md) 的同编号阶段。角色见 [A](MEMBER-A.md)、[B](MEMBER-B.md)、[C](MEMBER-C.md)。优先级为建议，P0 优先解除依赖，P1 可并行启动。实际分配和状态以 GitHub 为准。
 
 | Issue | 负责 | 交付 | 优先级 |
@@ -20,7 +24,7 @@
 | [#8 C-02](https://github.com/Nam1dAme/MSHD-2.0/issues/8) | C | 复核三人运行环境、CI 与 Docker Compose 基础 | P0 |
 | [#9 M0-REVIEW](https://github.com/Nam1dAme/MSHD-2.0/issues/9) | A 召集，A/B/C 共同确认 | 三人评审公共契约与 M1 依赖 | P0 |
 
-先并行清点接口、调研数据、核查字典和验证运行环境。#3 与 #6 共同对齐读写接口，#7 反馈前端需求，#9 汇总真实评审结论。三人分别确认仓库写入、[Project](https://github.com/Nam1dAme/MSHD-2.0/projects) 编辑、LFS 拉取与运行情况，并把结果记入 #1 和 #8。公共 PR 需作者确认和其余两人批准，CI 通过后 squash 合并。
+先并行清点接口、调研数据、核查字典和验证运行环境。#3 与 #6 共同对齐读写接口，#7 反馈前端需求，#9 汇总真实评审结论。三人分别确认仓库写入、[团队看板](https://github.com/users/Nam1dAme/projects/1/views/2) 编辑、LFS 拉取与运行情况，并把结果记入 #1 和 #8。公共 PR 需作者确认和其余两人批准，CI 通过后 squash 合并。
 
 ## 原型评估初稿
 
