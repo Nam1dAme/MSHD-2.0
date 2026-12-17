@@ -20,10 +20,18 @@ dependencies = [
 mshd = "mshd.app:main"
 
 [tool.setuptools.packages.find]
-include = ["mshd*"]
-
-[tool.setuptools.package-data]
-mshd = ["schema.sql"]
+where = [
+    ".",
+    "libs/mshd_shared/src",
+    "services/ingestion-service/src",
+    "services/standard-geo-service/src",
+    "services/disaster-lifecycle-service/src",
+    "services/situation-analytics-service/src",
+    "services/open-distribution-service/src",
+    "services/iam-audit-service/src",
+    "gateways/internal-gateway/src",
+    "gateways/open-gateway/src",
+]
 
 [tool.ruff]
 target-version = "py311"

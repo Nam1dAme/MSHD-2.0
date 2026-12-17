@@ -12,8 +12,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-from mshd import app, codec, seed, store
+from mshd import app, seed
+from disaster_lifecycle_service.lifecycle_engine.retention import expire
+from ingestion_service import codec
 from mshd.seed import SAMPLE, SAMPLES
+from mshd_shared.database import connect
+from situation_analytics_service.topic_search.query import search
 from werkzeug.datastructures import MultiDict
 
 
@@ -64,7 +68,7 @@ class System(unittest.TestCase):
 
     # 遍历各大类允许的子类和指标，核对代码从 1 起算的规则。
     def test_02_combinations(self):
-        db = store.connect(self.path)
+        db = connect(self.path)
         self.addCleanup(db.close)
         count = 0
         for cat, names in codec.TYPES.items():
@@ -217,14 +221,14 @@ class System(unittest.TestCase):
 
     # 固定时钟分别检查到期前一秒和恰好到期时的结果。
     def test_12_retention(self):
-        with patch("mshd.store.time.time", return_value=1000000):
+        with patch("mshd_shared.clock.time.time", return_value=1000000):
             self.upload(*list(SAMPLES.glob("632*")), mode="media")
-        with patch("mshd.store.time.time", return_value=1000000 + 172799):
+        with patch("mshd_shared.clock.time.time", return_value=1000000 + 172799):
             self.add()
             self.assertEqual(
                 self.c.post("/api/expire", json={"confirm": True}).json["expired"], 0
             )
-        with patch("mshd.store.time.time", return_value=1000000 + 172800):
+        with patch("mshd_shared.clock.time.time", return_value=1000000 + 172800):
             self.assertEqual(self.c.post("/api/expire", json={}).status_code, 400)
             self.assertEqual(
                 self.c.post("/api/expire", json={"confirm": True}).json["expired"], 3
@@ -320,7 +324,7 @@ class System(unittest.TestCase):
         self.assertIsNone(self.c.get(url).json["geo"])
         self.c.patch(url, json=dict(geo=geo))
         self.c.delete(url)
-        db = store.connect(self.path)
+        db = connect(self.path)
         self.addCleanup(db.close)
         self.assertEqual(db.execute("SELECT count(*) FROM report_geo").fetchone()[0], 0)
 
@@ -335,10 +339,10 @@ class System(unittest.TestCase):
                 self.assertTrue(point["simulated"])
                 self.assertEqual(len(point["radii"]), 3)
                 self.assertEqual(self.c.get("/api/reports/"+point["id"]).json["region"],point["region"])
-        db = store.connect(self.path)
+        db = connect(self.path)
         self.addCleanup(db.close)
-        with patch("mshd.store.time.time", return_value=4_000_000_000):
-            self.assertEqual(store.expire(db, 2), 97)
+        with patch("mshd_shared.clock.time.time", return_value=4_000_000_000):
+            self.assertEqual(expire(db, 2), 97)
         self.assertEqual(db.execute("SELECT count(*) FROM report_geo").fetchone()[0], 0)
 
     def test_19_regressions(self):
@@ -376,9 +380,9 @@ class System(unittest.TestCase):
                     metric="001",
                 )
             )
-        db = store.connect(self.path)
+        db = connect(self.path)
         self.addCleanup(db.close)
-        store.search(db, {})
+        search(db, {})
         self.assertFalse(db.in_transaction)
         with self.c.get("/static/mark.svg") as static_res:
             self.assertIn("max-age=", static_res.headers.get("Cache-Control", ""))

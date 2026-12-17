@@ -1,0 +1,79 @@
+"""五级行政区划只读检索与按 12 位地理码定位。"""
+
+from __future__ import annotations
+
+import functools
+import sqlite3
+from typing import Any
+
+
+@functools.lru_cache(maxsize=4)
+def _load_province_prefixes(regions_uri: str) -> tuple[tuple[str, str], ...]:
+    """按 2 位省级编码缓存省级名称前缀，进程内仅扫描一次。"""
+    db = sqlite3.connect(regions_uri, uri=True)
+    try:
+        rows = db.execute(
+            "SELECT substr(code,1,2) pfx, province FROM regions GROUP BY pfx, province"
+        ).fetchall()
+        return tuple((r[1], r[0]) for r in rows)
+    finally:
+        db.close()
+
+
+@functools.lru_cache(maxsize=256)
+def lookup_regions(regions_uri: str, q: str) -> tuple[dict[str, Any], ...]:
+    """根据数字前缀或中文关键词查询最多 30 条行政区划（只读缓存）。"""
+    db = sqlite3.connect(regions_uri, uri=True)
+    db.row_factory = sqlite3.Row
+    try:
+        if q.isascii() and q.isdigit():
+            rs = db.execute(
+                "SELECT * FROM regions WHERE code>=? AND code<? LIMIT 30",
+                (q, q + ":"),
+            )
+            return tuple(dict(r) for r in rs)
+
+        compact = q.replace(" ", "")
+        tokens = [t for t in q.split() if t]
+        prefixes = _load_province_prefixes(regions_uri)
+        matched_prov = next(
+            ((name, code) for name, code in prefixes if compact.startswith(name)),
+            None,
+        )
+        range_sql = "code>=? AND code<? AND " if matched_prov else ""
+        range_params = [matched_prov[1], matched_prov[1] + ":"] if matched_prov else []
+
+        if tokens:
+            cond = " AND ".join("instr(location,?)>0" for _ in tokens)
+            rows = db.execute(
+                f"SELECT * FROM regions WHERE {range_sql}{cond} LIMIT 30",
+                range_params + tokens,
+            ).fetchall()
+            if rows:
+                return tuple(dict(r) for r in rows)
+
+        if matched_prov:
+            rest = compact[len(matched_prov[0]) :]
+            if rest:
+                rows = db.execute(
+                    "SELECT * FROM regions WHERE code>=? AND code<? AND instr(replace(location,' ',''),?)>0 LIMIT 30",
+                    (matched_prov[1], matched_prov[1] + ":", rest),
+                ).fetchall()
+                if rows:
+                    return tuple(dict(r) for r in rows)
+
+        rows = db.execute(
+            f"SELECT * FROM regions WHERE {range_sql}instr(replace(location,' ',''),?)>0 LIMIT 30",
+            range_params + [compact],
+        ).fetchall()
+        return tuple(dict(r) for r in rows)
+    finally:
+        db.close()
+
+
+def find_region(db: sqlite3.Connection, code: str) -> tuple[str, str] | None:
+    """在挂载的只读区划库 geo 中按 12 位地理码读取省与完整地名。"""
+    row = db.execute(
+        "SELECT province,location FROM geo.regions WHERE code=?", (code,)
+    ).fetchone()
+    return (row[0], row[1]) if row else None

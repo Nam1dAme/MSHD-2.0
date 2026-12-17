@@ -36,8 +36,8 @@ npm install
 
 ## 3. 代码结构与约束
 
-- **后端代码**统一放在 `mshd/` 包内，路由按业务拆分为 `mshd/routes/` 下的 Flask Blueprint；新增函数请补充 Python Type Hints 与简要中文说明。
-- **前端代码**采用原生 ES Modules（`static/js/`），禁止新增隐式全局变量；所有用户输入拼接到 HTML 前必须通过 `esc()` 转义。
+- **后端代码**按限界上下文拆分到 `services/<service>/src/` 下的六个微服务包（接入解码、编码标准与空间基准、灾情全周期治理、态势感知、开放分发、身份审计），模块目录与 `architecture_design.md` 保持一致；入站路由在各服务的 `api.py`，应用装配与请求治理在 `gateways/`，`mshd/` 仅保留 `python -m mshd` 兼容启动入口与演示数据装载。新增函数请补充 Python Type Hints 与简要中文说明。
+- **前端代码**采用原生 ES Modules（`web/js/`），禁止新增隐式全局变量；所有用户输入拼接到 HTML 前必须通过 `esc()` 转义。浏览器访问路径仍为 `/static/...`（Flask 将 `web/` 目录映射到 `/static`）。
 - **大文件与运行数据**：`data/regions.db` 由 Git LFS 托管；切勿提交 `*.db`（业务/演示库）、`lib/vendor/`、`backups/`、`tmp/`、`dist/` 或本机绝对路径。
 - **代码风格**：遵循 `.editorconfig`（UTF-8、LF 换行；Python 4 空格，前端 JS/CSS/HTML 2 空格）与 `pyproject.toml` 中的 Ruff 规则。
 
@@ -53,9 +53,9 @@ python -B tests/test_system.py
 python -B tests/perf.py
 
 # 3. 前端入口语法检查
-node --check static/js/main.js
+node --check web/js/main.js
 ```
 
-完整语法检查范围见 [CI](.github/workflows/ci.yml)，包括所有 `static/js/*.js`、`tests/*.cjs` 及 `scripts/docs/figures.cjs`。原型性能脚本会写入 `tmp/perf.json`，需要保留旧结果时请先另存。
+完整语法检查范围见 [CI](.github/workflows/ci.yml)，包括所有 `web/js/*.js`、`tests/*.cjs` 及 `scripts/docs/figures.cjs`。原型性能脚本会写入 `tmp/perf.json`，需要保留旧结果时请先另存。
 
 如修改了 `docs/0*.md` 或 `scripts/docs/diagrams.py`，请同步运行 `python -B scripts/docs/diagrams.py` 与文档校验脚本。

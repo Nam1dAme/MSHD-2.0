@@ -29,7 +29,16 @@ def main():
             "tests/perf.py",
         ]
     ]
-    for folder in ["mshd", "static", "lib/vendor", "samples", "scripts/launch"]:
+    for folder in [
+        "mshd",
+        "web",
+        "services",
+        "gateways",
+        "libs",
+        "lib/vendor",
+        "samples",
+        "scripts/launch",
+    ]:
         files.extend(
             f
             for f in (root / folder).rglob("*")
