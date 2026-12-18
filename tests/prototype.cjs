@@ -42,7 +42,11 @@ async function verify() {
     await page.click("#next");
     await page.waitForFunction(() => document.querySelector("#page").innerText.startsWith("2 /"));
     await page.selectOption("#carrier", "1");
+    assert.equal(await page.isDisabled("#export"), true);
+    await page.route("**/api/files/*", (route) => route.fulfill({ status: 404 }), { times: 1 });
     await page.click("#filters .primary");
+    await page.locator("#detail").filter({ hasText: "附件加载失败" }).waitFor();
+    await page.locator("#rows button").first().click();
     await page.waitForFunction(() => document.querySelector("#detail img")?.naturalWidth > 0);
     await page.click("#history");
     await page.click("#close");
@@ -52,10 +56,30 @@ async function verify() {
     await page.click("#import");
     await page.waitForSelector("#modal[open] h3");
     await page.click("#close");
+    const imageId = await page.locator("#rows tr").first().getAttribute("data-id");
+    for (const [status, hint] of [[403, "权限"], [503, "重试"], [200, "重试"]]) {
+      await page.route(/\/api\/export\?/, (route) => route.fulfill({ status, contentType: "text/html" }), { times: 1 });
+      await page.click("#export");
+      await page.locator("#modal[open] #modalBody").filter({ hasText: hint }).waitFor();
+      await page.click("#close");
+      assert.equal(page.url(), base + "/design/index.html");
+      assert.equal(await page.inputValue("#carrier"), "1");
+      assert.equal(await page.locator("#rows tr").first().getAttribute("data-id"), imageId);
+    }
     const download = page.waitForEvent("download");
     await page.click("#export");
     const csv = fs.readFileSync(await (await download).path(), "utf8");
-    assert.ok(csv.includes(await page.locator("#rows tr").first().getAttribute("data-id")));
+    assert.ok(csv.includes(imageId));
+    assert.equal(csv.trim().split(/\r?\n/).length, 1 + await page.locator("#rows tr").count());
+    for (const [carrier, tag] of [["2", "audio"], ["3", "video"]]) {
+      await page.selectOption("#carrier", carrier);
+      await page.click("#filters .primary");
+      await page.waitForFunction((tag) => document.querySelector("#detail " + tag)?.readyState >= 1, tag);
+    }
+    await page.route(/\/api\/reports\?/, (route) => route.fulfill({ status: 401 }), { times: 1 });
+    await page.click("#refresh");
+    await page.locator("#message").filter({ hasText: "没有访问权限" }).waitFor();
+    for (const button of ["export", "log", "import"]) assert.equal(await page.isDisabled("#" + button), true);
     await page.click("button[type=reset]");
     await page.waitForFunction(() => document.querySelectorAll("#rows tr").length === 10);
     await page.click("#situation");
@@ -91,7 +115,7 @@ async function verify() {
       }
     }
     assert.deepEqual(errors, []);
-    console.log("PASS read-only preview, report, filters, image, export, map, states, viewport and offline checks");
+    console.log("PASS read-only preview, report, filters, media, export retries, permissions, map, states, viewport and offline checks");
   } finally {
     await browser.close();
   }

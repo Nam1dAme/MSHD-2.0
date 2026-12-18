@@ -1,4 +1,5 @@
 import { $, esc, icon } from "/static/js/state.js";
+import { download } from "/static/js/api.js";
 import { renderMap, fit } from "./map.js";
 
 const limit = 10;
@@ -10,12 +11,44 @@ let data;
 let query = "";
 let selected;
 let cfg;
+let exporting = false;
 
-async function get(path) {
+async function get(path, csv = false) {
   const res = await fetch("/api/" + path);
   if ([401, 403].includes(res.status)) throw new Error("denied");
   if (!res.ok) throw new Error("error");
-  return res.json();
+  if (!csv) return res.json();
+  if (!/^text\/csv\b/i.test(res.headers.get("content-type"))) throw new Error("format");
+  return res.blob();
+}
+
+function filters() {
+  return new URLSearchParams([...new FormData($("filters"))].filter(([, value]) => value)).toString();
+}
+
+function updateExport() {
+  const changed = query !== filters();
+  $("export").disabled = !data || changed || exporting;
+  $("export").title = changed ? "筛选条件已更改，请先查询" : "仅导出已查询的数据";
+}
+
+async function exportCsv() {
+  const request = sequence;
+  exporting = true;
+  updateExport();
+  try {
+    const csv = await get("export?" + query, true);
+    if (request !== sequence || query !== filters()) return;
+    const url = URL.createObjectURL(csv);
+    download(url, "reports.csv");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    if (request === sequence) dialog("导出失败",
+      error.message === "denied" ? "没有导出权限，请联系管理员。" : "无法下载报送记录，请稍后重试。");
+  } finally {
+    exporting = false;
+    updateExport();
+  }
 }
 
 function metrics() {
@@ -72,6 +105,8 @@ async function select(id) {
         ["来源码", r.source + " · " + r.origin], ["原始出处", "夹具未提供官方原文"],
         ["位置", geo ? `模拟坐标 ${geo.lon}°, ${geo.lat}°` : "无法定位 · 缺少坐标"]])}
       <button id="history" class="wide">版本与归档</button>`;
+    const media = $("detail").querySelector("img, audio, video");
+    if (media) media.onerror = () => media.replaceWith("附件加载失败，请重新选择该条报送。");
     $("history").onclick = () => dialog("版本与归档",
       "<p>原型仅保存当前记录。历史版本、有效期、归档原因和可执行操作待服务端提供。</p>");
   } catch (error) {
@@ -138,16 +173,14 @@ async function load(next = 1, filter = null) {
   selected = null;
   $("detail").replaceChildren();
   $("workspace").hidden = true;
-  $("export").disabled = true;
-  $("export").title = "仅导出已查询的数据";
+  updateExport();
   const state = $("scenario").value;
   $("log").disabled = $("import").disabled = state === "denied";
   message("正在读取数据…", "正在加载当前查询范围内的报送。");
   if (state === "loading") return;
   if (state === "denied") return message("没有访问权限", "请联系管理员核对账号权限。");
   if (state === "error") return message("请求失败", "暂时无法读取报送，请刷新重试。");
-  const params = new URLSearchParams([...new FormData($("filters"))].filter(([, value]) => value));
-  const current = filter ?? params.toString();
+  const current = filter ?? filters();
   try {
     const result = await get(`reports?map=1&size=${limit}&page=${next}&${current}`);
     if (request !== sequence) return;
@@ -160,10 +193,13 @@ async function load(next = 1, filter = null) {
     page = next;
     query = current;
     data = result;
-    $("export").disabled = false;
+    updateExport();
     render();
   } catch (error) {
-    if (request === sequence) message(error.message === "denied" ? "没有访问权限" : "请求失败", "请检查授权与服务状态后刷新。");
+    if (request !== sequence) return;
+    const denied = error.message === "denied";
+    $("log").disabled = $("import").disabled = denied;
+    message(denied ? "没有访问权限" : "请求失败", "请检查授权与服务状态后刷新。");
   }
 }
 
@@ -181,6 +217,7 @@ async function init() {
     cfg = await get("config");
     if (!cfg.demo) throw Error("demo");
   } catch {
+    for (const el of document.querySelectorAll("button:not(#refresh), input, select")) el.disabled = true;
     message("无法载入演示环境", "请使用独立预览脚本启动。");
     return;
   }
@@ -196,6 +233,7 @@ async function init() {
   $("previous").onclick = () => load(page - 1, query);
   $("next").onclick = () => load(page + 1, query);
   $("filters").onsubmit = (event) => { event.preventDefault(); load(); };
+  $("filters").oninput = updateExport;
   $("filters").onreset = () => { $("scenario").value = "normal"; setTimeout(() => load(), 0); };
   $("scenario").onchange = () => load();
   $("refresh").onclick = () => { $("scenario").value = "normal"; load(); };
@@ -204,7 +242,7 @@ async function init() {
     "<h3>1　选择文件</h3><p>表格首两列为 id 和 description，36 位编码须为文本。媒体使用编码作为文件名主干。</p>" +
     "<h3>2　核对来源与权限</h3><p>需管理员授权，来源清单、单位和许可规则待确认。</p>" +
     "<h3>3　查看导入结果</h3><p>原型按整批回滚。批次号、错误行、成功与失败数量及报告重试入口待契约评审。</p>");
-  $("export").onclick = () => { location.href = "/api/export?" + query; };
+  $("export").onclick = exportCsv;
   $("log").onclick = async () => {
     try {
       const rows = await get("audit");
