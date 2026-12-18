@@ -43,13 +43,19 @@ def verify(port, token, *, initial):
     if initial:
         boundary = secrets.token_hex(20)
         body = (
-            f'--{boundary}\r\nContent-Disposition: form-data; name="mode"\r\n\r\nmedia\r\n'
-            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{FIXTURE.name}"\r\n'
-            'Content-Type: image/png\r\n\r\n'
-        ).encode() + FIXTURE.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+            (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="mode"\r\n\r\nmedia\r\n'
+                f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{FIXTURE.name}"\r\n'
+                "Content-Type: image/png\r\n\r\n"
+            ).encode()
+            + FIXTURE.read_bytes()
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
         content_type = f"multipart/form-data; boundary={boundary}"
         request(port, "/api/import", expected=401, body=body, content_type=content_type)
-        reply = request(port, "/api/import", token, expected=201, body=body, content_type=content_type)
+        reply = request(
+            port, "/api/import", token, expected=201, body=body, content_type=content_type
+        )
         if json.loads(reply)["inserted"] != 1:
             raise AssertionError("Fixture import failed")
     if json.loads(request(port, f"/api/reports/{FIXTURE.stem}", token))["id"] != FIXTURE.stem:
@@ -72,7 +78,9 @@ def main():
     def compose(*args):
         subprocess.run(
             ["docker", "compose", "-p", project, "-f", "compose.yaml", *args],
-            cwd=ROOT, env=env, check=True,
+            cwd=ROOT,
+            env=env,
+            check=True,
         )
 
     print(f"Isolated test project {project}", flush=True)

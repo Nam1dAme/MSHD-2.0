@@ -16,9 +16,14 @@ def run_once(db, token, initial):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = dict(os.environ, MSHD_HOST="127.0.0.1", MSHD_PORT=str(port),
-               MSHD_DB=str(db), MSHD_TOKEN=token,
-               MSHD_REGIONS_DB=str(ROOT / "data" / "regions.db"))
+    env = dict(
+        os.environ,
+        MSHD_HOST="127.0.0.1",
+        MSHD_PORT=str(port),
+        MSHD_DB=str(db),
+        MSHD_TOKEN=token,
+        MSHD_REGIONS_DB=str(ROOT / "data" / "regions.db"),
+    )
     flags = ["-S"] if sys.flags.no_site else []
     process = subprocess.Popen([sys.executable, "-B", *flags, "-m", "mshd"], cwd=ROOT, env=env)
     try:
@@ -46,4 +51,7 @@ if __name__ == "__main__":
         token = secrets.token_urlsafe(32)
         for attempt in range(3):
             run_once(Path(tmp) / "reports.db", token, initial=attempt == 0)
-            print(f"PASS native process {attempt + 1}/3, health, auth, report and attachment", flush=True)
+            print(
+                f"PASS native process {attempt + 1}/3, health, auth, report and attachment",
+                flush=True,
+            )
