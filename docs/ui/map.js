@@ -7,7 +7,9 @@ let bounds;
 let epoch = 0;
 
 export function fit() {
-  if (bounds?.isValid()) map.fitBounds(bounds, { padding: [68, 58], maxZoom: 7 });
+  if (!bounds?.isValid()) return;
+  const padding = map.getSize().x < 560 ? [32, 38] : [68, 58];
+  map.fitBounds(bounds, { padding, maxZoom: 7 });
 }
 
 async function drawBase() {
@@ -35,10 +37,17 @@ export async function renderMap(points, onSelect) {
     map = L.map("map", { preferCanvas: true, minZoom: 3, maxZoom: 10,
       zoomSnap: 0.25, zoomAnimation: false, fadeAnimation: false }).setView([34, 103], 5);
     pins = L.layerGroup().addTo(map);
+    new ResizeObserver(() => {
+      if (!$("map").clientWidth) return;
+      map.invalidateSize();
+      fit();
+    }).observe($("map"));
     map.attributionControl.addAttribution("AreaCity · Natural Earth");
   }
   map.invalidateSize();
   pins.clearLayers();
+  bounds = null;
+  $("pointList").replaceChildren();
   $("fit").disabled = true;
   $("mapNotice").hidden = false;
   $("mapNotice").textContent = "正在读取离线地图…";
@@ -63,6 +72,11 @@ export async function renderMap(points, onSelect) {
   for (const point of located) {
     const parts = point.location.split(" ");
     const label = parts.length >= 3 ? parts.slice(1, 3).join(" · ") : point.location;
+    const open = () => onSelect(point.id);
+    const entry = document.createElement("button");
+    entry.textContent = label + " · " + point.n + " 条";
+    entry.onclick = open;
+    $("pointList").append(entry);
     const marker = L.marker([point.lat, point.lon], {
       title: point.location + " · 查看该位置最新报送",
       icon: L.divIcon({
@@ -70,6 +84,6 @@ export async function renderMap(points, onSelect) {
         html: `<b>${esc(point.n)}</b><span>${esc(label)}</span>`,
       }),
     });
-    marker.on("click", () => onSelect(point.id)).addTo(pins);
+    marker.on("click", open).addTo(pins);
   }
 }

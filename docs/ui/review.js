@@ -1,12 +1,11 @@
-import { $, esc, icon } from "/static/js/state.js";
+import { $, esc, initIcons, dismiss, small, state as ui } from "/static/js/state.js";
 import { download } from "/static/js/api.js";
 import { renderMap, fit } from "./map.js";
 
-const limit = 10;
+import { renderCharts, plot } from "/static/js/charts.js";
+import { renderCategories, renderChips, renderTable } from "/static/js/table.js";
 let sequence = 0;
 let detailSequence = 0;
-let page = 1;
-let view = "manage";
 let data;
 let query = "";
 let selected;
@@ -51,29 +50,6 @@ async function exportCsv() {
   }
 }
 
-function metrics() {
-  const { summary, points } = data;
-  const grouped = $("scenario").value === "unlocated" ? [] : points;
-  const mapped = grouped.filter((p) => Number.isFinite(p.lon) && Number.isFinite(p.lat))
-    .reduce((n, p) => n + p.n, 0);
-  $("totals").innerHTML = [
-    ["db", "报送记录", summary.total, "条"],
-    ["map", "覆盖省级区域", summary.provinces, "个"],
-    ["file", "含附件记录", summary.files, "条"],
-    ["pin", "缺少坐标", summary.total - mapped, "条"],
-  ].map(([symbol, name, value, unit]) =>
-    `<div>${icon(symbol, 24)}<span>${name}</span><strong>${esc(value)}</strong>${unit}</div>`
-  ).join("");
-  $("precision").textContent = "模拟坐标 · 数字为报送条数，位置不代表震中";
-  $("breakdown").innerHTML = data.kinds.map(({ label, n }) =>
-    `<div><span>${esc(label)}</span><meter min="0" max="${summary.total}" value="${n}"></meter><b>${n}</b></div>`
-  ).join("");
-  const max = Math.max(...data.days.map((d) => d.n), 1);
-  $("series").innerHTML = data.days.map(({ label, n }) =>
-    `<div title="${esc(label)} · ${n} 条"><b>${n}</b><i style="height:${n / max * 73}%"></i><small>${esc(label.slice(5))}</small></div>`
-  ).join("");
-}
-
 function info(rows) {
   return `<dl>${rows.map(([label, value]) => `<dt>${label}</dt><dd>${esc(value ?? "未提供")}</dd>`).join("")}</dl>`;
 }
@@ -81,7 +57,7 @@ function info(rows) {
 async function select(id) {
   selected = id;
   const request = ++detailSequence;
-  for (const row of $("rows").rows) row.classList.toggle("active", row.dataset.id === id);
+  for (const row of $("list").rows) row.classList.toggle("active", row.dataset.row === id);
   $("detail").textContent = "正在读取详情…";
   try {
     const r = await get("reports/" + encodeURIComponent(id));
@@ -104,7 +80,7 @@ async function select(id) {
       ${info([["发生时间", r.occurred], ["报送地区", r.location], ["分类", r.subtype],
         ["来源码", r.source + " · " + r.origin], ["原始出处", "夹具未提供官方原文"],
         ["位置", geo ? `模拟坐标 ${geo.lon}°, ${geo.lat}°` : "无法定位 · 缺少坐标"]])}
-      <button id="history" class="wide">版本与归档</button>`;
+      <button id="history" class="btn">版本与归档</button>`;
     const media = $("detail").querySelector("img, audio, video");
     if (media) media.onerror = () => media.replaceWith("附件加载失败，请重新选择该条报送。");
     $("history").onclick = () => dialog("版本与归档",
@@ -115,55 +91,64 @@ async function select(id) {
   }
 }
 
-function table() {
+function show(view) {
+  dismiss();
+  ui.view = view;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function render() {
+  const mapView = ui.view === "map";
+  const details = ui.view === "data";
+  document.body.dataset.view = ui.view;
+  for (const button of document.querySelectorAll("nav [data-view]")) {
+    const active = button.dataset.view === ui.view;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  if (!data) return;
+  $("workspace").hidden = false;
+  $("message").hidden = true;
+  $("summary").hidden = $("charts").hidden = details;
+  $("grid").hidden = $("pager").hidden = $("toMap").hidden = mapView;
+  $("spatial").hidden = !mapView;
+  $("inspector").hidden = !details;
+  $("heading").textContent = mapView ? "灾情地图" : "灾情明细";
   $("count").textContent = data.summary.total + " 条";
-  $("rows").innerHTML = data.items.map((r) =>
-    `<tr data-id="${esc(r.id)}">
-      <td>${esc(r.occurred.slice(0, 10))}<small>${esc(r.occurred.slice(11))}</small></td>
-      <td title="${esc(r.location)}">${esc(r.location.split(" ").slice(0, 3).join(" "))}</td>
-      <td><span class="tag c${esc(r.category)}">${esc(r.kind)}</span></td>
-      <td>${esc(r.metric)}</td><td>${esc(r.origin)}</td><td>${esc(r.form)}</td>
-      <td><button class="link" aria-label="查看 ${esc(r.id)}">查看</button></td></tr>`
-  ).join("");
-  const from = (page - 1) * limit + 1;
-  const pages = Math.ceil(data.summary.total / limit);
-  $("range").textContent = `第 ${from}–${from + data.items.length - 1} 条，共 ${data.summary.total} 条`;
-  $("page").textContent = `${page} / ${pages}`;
-  $("previous").disabled = page === 1;
-  $("next").disabled = page === pages;
-  select(selected ?? data.items[0].id);
+  ui.filter = query;
+  ui.last = data;
+  renderChips();
+  renderCharts(data);
+  if (mapView) {
+    plot();
+    const points = $("scenario").value === "unlocated" ? [] : data.points;
+    const mapped = points.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon))
+      .reduce((total, p) => total + p.n, 0);
+    $("precision").textContent = `模拟坐标 · 数字为报送数，位置不代表震中 · 缺少坐标 ${data.summary.total - mapped} 条`;
+    renderMap(points, (id) => {
+      for (const field of $("filters").elements) if (field.name) field.value = "";
+      $("q").value = id;
+      ui.view = "data";
+      window.scrollTo(0, 0);
+      load();
+    });
+  } else {
+    renderTable(data, (next) => load(next, query));
+    if (details) select(selected ?? data.items[0].id);
+  }
 }
 
 function message(title, hint) {
   $("message").hidden = false;
   $("message").innerHTML = `<h2>${title}</h2><p>${hint}</p>`;
-}
-
-function render() {
-  const dark = view === "situation";
-  document.body.classList.toggle("dark", dark);
-  $("heading").textContent = dark ? "综合态势" : "灾情报送记录";
-  $("subtitle").textContent = dark ? "按当前筛选统计报送条数，未合并跨来源事件。" : "查看一体化编码、报送来源与原始附件。";
-  $("records").hidden = dark;
-  $("dashboard").hidden = !dark;
-  for (const id of ["manage", "situation"]) $(id).setAttribute("aria-pressed", String(id === view));
-  if (!data) return;
-  $("workspace").hidden = false;
-  $("message").hidden = true;
-  if (dark) {
-    ++detailSequence;
-    $("detail").replaceChildren();
-    metrics();
-    renderMap($("scenario").value === "unlocated" ? [] : data.points, (id) => {
-      view = "manage";
-      for (const field of ["province", "carrier", "category"]) $(field).value = "";
-      $("q").value = id;
-      load();
-      render();
-    });
-  } else {
-    table();
-  }
+  $("status").textContent = title;
+  if (data || title === "正在读取数据…" || !ui.cfg) return;
+  const reset = document.createElement("button");
+  reset.className = "btn";
+  reset.textContent = "重置筛选";
+  reset.onclick = () => $("filters").reset();
+  $("message").append(reset);
 }
 
 async function load(next = 1, filter = null) {
@@ -175,14 +160,14 @@ async function load(next = 1, filter = null) {
   $("workspace").hidden = true;
   updateExport();
   const state = $("scenario").value;
-  $("log").disabled = $("import").disabled = state === "denied";
+  $("log").disabled = $("new").disabled = $("import").disabled = state === "denied";
   message("正在读取数据…", "正在加载当前查询范围内的报送。");
   if (state === "loading") return;
   if (state === "denied") return message("没有访问权限", "请联系管理员核对账号权限。");
   if (state === "error") return message("请求失败", "暂时无法读取报送，请刷新重试。");
   const current = filter ?? filters();
   try {
-    const result = await get(`reports?map=1&size=${limit}&page=${next}&${current}`);
+    const result = await get(`reports?map=1&size=${ui.size}&page=${next}&${current}`);
     if (request !== sequence) return;
     if (!current && $("province").length === 1) {
       for (const { label } of result.areas) $("province").add(new Option(label, label));
@@ -190,7 +175,9 @@ async function load(next = 1, filter = null) {
     if (state === "empty" || !result.items.length) {
       return message("没有匹配的报送", "请调整查询条件，或重置筛选。");
     }
-    page = next;
+    ui.page = next;
+    $("global").value = new URLSearchParams(current).get("q") || "";
+    $("status").textContent = "服务在线";
     query = current;
     data = result;
     updateExport();
@@ -198,12 +185,14 @@ async function load(next = 1, filter = null) {
   } catch (error) {
     if (request !== sequence) return;
     const denied = error.message === "denied";
-    $("log").disabled = $("import").disabled = denied;
+    $("log").disabled = $("new").disabled = $("import").disabled = denied;
     message(denied ? "没有访问权限" : "请求失败", "请检查授权与服务状态后刷新。");
   }
 }
 
 function dialog(title, content) {
+  dismiss();
+  $("stats").hidden = title !== "震情台 · 只读预览" || !data;
   $("modalTitle").textContent = title;
   $("modalBody").innerHTML = content;
   $("modal").showModal();
@@ -211,7 +200,7 @@ function dialog(title, content) {
 
 async function init() {
   render();
-  for (const el of document.querySelectorAll("[data-symbol]")) el.insertAdjacentHTML("afterbegin", icon(el.dataset.symbol));
+  initIcons();
   $("refresh").onclick = () => location.reload();
   try {
     cfg = await get("config");
@@ -224,18 +213,93 @@ async function init() {
   for (const [id, dictionary] of [["category", cfg.categories], ["carrier", cfg.carriers]]) {
     for (const [value, label] of Object.entries(dictionary)) $(id).add(new Option(label, value));
   }
-  for (const id of ["manage", "situation"]) $(id).onclick = () => { view = id; render(); };
-  $("rows").onclick = (event) => {
-    const row = event.target.closest("[data-id]");
-    if (row) select(row.dataset.id);
+  ui.cfg = cfg;
+  renderCategories(() => load());
+  for (const button of document.querySelectorAll("nav [data-view]")) {
+    button.onclick = () => show(button.dataset.view);
+    button.title = button.textContent;
+  }
+  $("mask").onclick = dismiss;
+  $("fold").onclick = () => {
+    if (small()) $("mask").hidden = !document.body.classList.toggle("open");
+    else document.body.classList.toggle("fold");
+  };
+  window.addEventListener("resize", () => {
+    if (small()) document.body.classList.remove("fold");
+    else dismiss();
+  });
+  new ResizeObserver(() => { if (data) plot(); }).observe($("trend"));
+  $("fullscreen").onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      dialog("全屏显示", "当前浏览器不允许进入全屏模式。");
+    }
+  };
+  $("help").onclick = () => dialog("震情台 · 只读预览",
+    "<p>当前数据仅供测试。点击趋势图日期或类别分布可筛选明细，地图数字表示同一位置的报送数。</p>" +
+    "<p>统计沿用原型口径，地震事件数未经跨来源核实，不能用于实际灾情判断。</p>");
+  $("global").onkeydown = (event) => {
+    if (event.key !== "Enter") return;
+    $("q").value = event.target.value;
+    ui.view = "data";
+    load();
+  };
+  $("toMap").onclick = () => show("map");
+  $("showFilters").onclick = () => {
+    $("filters").hidden = !$("filters").hidden;
+    $("showFilters").setAttribute("aria-expanded", String(!$("filters").hidden));
+  };
+  $("chips").onclick = (event) => {
+    const key = event.target.closest("[data-remove]")?.dataset.remove;
+    if (!key) return;
+    if (key === "all") return $("filters").reset();
+    $("filters").elements.namedItem(key).value = "";
+    load();
+  };
+  $("distribution").onclick = (event) => {
+    const kind = event.target.closest("[data-kind]")?.dataset.kind;
+    if (kind) {
+      $("category").value = kind;
+      load();
+    }
+  };
+  $("trend").onclick = (event) => {
+    const day = event.target.closest("[data-act]")?.dataset.act.slice(4);
+    if (!day) return;
+    const fields = $("filters").elements;
+    fields.start.value = fields.end.value = day;
+    load();
+  };
+  $("list").onclick = (event) => {
+    const row = event.target.closest("[data-row]");
+    if (!row) return;
+    selected = row.dataset.row;
+    if (ui.view !== "data") show("data");
+    else select(selected);
+    if (innerWidth < 1200) $("inspector").scrollIntoView({ block: "nearest" });
   };
   $("fit").onclick = fit;
-  $("previous").onclick = () => load(page - 1, query);
-  $("next").onclick = () => load(page + 1, query);
+  $("pager").onclick = (event) => {
+    const next = event.target.closest("[data-page]")?.dataset.page;
+    if (next) load(Number(next), query);
+  };
+  $("q").oninput = updateExport;
+  $("q").onkeydown = (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      load();
+    }
+  };
+  $("new").onclick = () => $("import").click();
+  $("codec").onclick = () => dialog("编码工具 · 只读预览",
+    "<p>36 位编码依次包含 12 位地理码、14 位时间码、3 位来源码、1 位载体码和 6 位灾情码。</p>" +
+    "<p>选择一条灾情明细可查看分段。预览环境不提交编码请求。</p>");
   $("filters").onsubmit = (event) => { event.preventDefault(); load(); };
   $("filters").oninput = updateExport;
   $("filters").onreset = () => { $("scenario").value = "normal"; setTimeout(() => load(), 0); };
-  $("scenario").onchange = () => load();
+  $("scenario").onchange = () => { dismiss(); load(); };
   $("refresh").onclick = () => { $("scenario").value = "normal"; load(); };
   $("close").onclick = () => $("modal").close();
   $("import").onclick = () => dialog("数据导入 · 设计预览",

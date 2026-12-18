@@ -3,83 +3,112 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MSHD · 灾情管理界面评审</title>
+  <title>震情台 · MSHD 2.0</title>
+  <link rel="icon" href="/static/mark.svg">
   <link rel="stylesheet" href="/static/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="style.css">
   <script src="/static/leaflet/leaflet.js" defer></script>
   <script type="module" src="review.js"></script>
 </head>
 <body>
   <header>
-    <div class="brand"><svg viewBox="0 0 42 42" aria-hidden="true">
-      <rect width="42" height="42" rx="11" fill="#1163d4"/>
-      <path d="M4 22h8l4-9 6 18 5-13 3 4h8" stroke="#85f5e7" stroke-width="3" fill="none" stroke-linejoin="round"/>
-    </svg>MSHD <span>灾情信息管理</span></div>
-    <nav aria-label="页面">
-      <button id="manage" aria-pressed="true" data-symbol="db">报送管理</button>
-      <button id="situation" aria-pressed="false" data-symbol="map">综合态势</button>
-    </nav>
-    <div class="tools"><span class="flag">模拟数据 · 只读原型</span>
-      <label>状态预览
-        <select id="scenario">
-          <option value="normal">正常</option><option value="empty">空数据</option>
-          <option value="loading">加载中</option><option value="error">请求失败</option>
-          <option value="denied">无权限</option><option value="unlocated">无法定位</option>
-        </select>
-      </label>
+    <div class="brand">
+      <img src="/static/mark.svg" width="32" height="32" alt=""><b>震情台</b><em>MSHD 2.0</em>
     </div>
+    <button class="icon" id="fold" data-icon="menu" aria-label="切换导航"></button>
+    <label class="global"><span data-icon="search"></span>
+      <input id="global" type="search" aria-label="全局搜索" placeholder="搜索区划、编码或指标" maxlength="100">
+    </label>
+    <div class="space"></div>
+    <span class="demo">模拟数据 · 只读</span>
+    <button class="icon" id="refresh" data-icon="refresh" aria-label="刷新数据"></button>
+    <button class="icon" id="fullscreen" data-icon="screen" aria-label="切换全屏"></button>
+    <button class="icon" id="help" data-icon="help" aria-label="使用说明"></button>
+    <span class="line"></span>
+    <div class="user"><span class="avatar" data-icon="user"></span><span id="status" role="status">连接中</span></div>
   </header>
+  <div id="mask" class="mask" hidden></div>
+  <nav aria-label="主导航">
+    <button id="home" data-view="home" data-icon="dashboard"><span>灾情总览</span></button>
+    <button id="situation" data-view="map" data-icon="map"><span>灾情地图</span></button>
+    <button id="manage" data-view="data" data-icon="db"><span>灾情明细</span></button>
+    <div class="navlabel">灾情分类</div>
+    <div id="categories"></div>
+    <div class="navlabel">数据管理</div>
+    <button id="import" data-icon="upload"><span>接入数据</span></button>
+    <button id="codec" data-icon="code"><span>编码工具</span></button>
+    <button id="log" data-icon="log"><span>管理日志</span></button>
+    <div class="space"></div>
+    <div class="navfoot"><label>状态预览
+      <select id="scenario">
+        <option value="normal">正常</option><option value="empty">空数据</option>
+        <option value="loading">加载中</option><option value="error">请求失败</option>
+        <option value="denied">无权限</option><option value="unlocated">无法定位</option>
+      </select>
+    </label></div>
+  </nav>
   <main>
-    <div class="title">
-      <div><h1 id="heading">灾情报送记录</h1><p id="subtitle"></p></div>
-      <div class="actions">
-        <button data-symbol="log" id="log">操作日志</button>
-        <button data-symbol="upload" id="import">导入预览</button>
-        <button data-symbol="export" id="export">导出 CSV</button>
-        <button data-symbol="refresh" id="refresh">刷新</button>
+    <section id="message" role="status" class="card" hidden></section>
+    <div id="workspace" class="dashboard" hidden>
+      <div id="summary" class="metrics"></div>
+      <div id="charts" class="charts">
+        <section class="card">
+          <div class="heading"><h2>灾情记录趋势</h2><small>最近 14 个有数据日</small></div>
+          <div class="plot" id="trend"></div>
+        </section>
+        <section class="card">
+          <div class="heading"><h2>灾情类别分布</h2><small>按报送数</small></div>
+          <div class="plot" id="distribution"></div>
+        </section>
       </div>
-    </div>
-    <form id="filters">
-      <label class="search"><span data-symbol="search"></span><input aria-label="搜索报送" name="q" id="q" type="search" maxlength="100" placeholder="搜索编码、地名、指标或来源"></label>
-      <select name="province" aria-label="报送地区" id="province"><option value="">全部地区</option></select>
-      <select name="category" aria-label="灾情类别" id="category"><option value="">全部类别</option></select>
-      <select name="carrier" aria-label="数据载体" id="carrier"><option value="">全部载体</option></select>
-      <button class="primary">查询</button><button type="reset">重置</button>
-    </form>
-    <section id="message" role="status" hidden></section>
-    <div id="workspace" hidden>
-      <section id="records" class="grid">
-        <div class="box ledger">
-          <div class="bar"><h2>报送清单 <b id="count"></b></h2><small>按发生时间倒序</small></div>
-          <div class="scroll">
-            <table><thead><tr><th>发生时间</th><th>报送地区</th><th>灾情类别</th><th>指标</th><th>来源</th><th>载体</th><th>操作</th></tr></thead>
-            <tbody id="rows"></tbody></table>
+      <section class="card ledger" id="records">
+        <div class="heading">
+          <div>
+            <h2 id="heading">灾情明细</h2><span class="count" id="count"></span>
+            <button class="icon" id="toMap" data-icon="map" aria-label="查看灾情地图"></button>
           </div>
-          <div class="foot"><small id="range"></small><div><button id="previous">上一页</button>
-            <span id="page"></span><button id="next">下一页</button></div></div>
-        </div>
-        <aside class="box" aria-label="报送详情">
-          <div class="bar"><h2>报送详情</h2><small>只读</small></div>
-          <div id="detail"></div>
-        </aside>
-      </section>
-      <section id="dashboard" hidden>
-        <div id="totals" class="box"></div>
-        <div class="grid">
-          <div class="box spatial">
-            <div class="bar"><h2>报送分布</h2><button id="fit">恢复视野</button></div>
-            <div id="atlas"><div id="map"></div><div id="mapNotice" role="status" hidden></div></div>
-            <div class="caption"><span id="precision"></span><a href="/static/map-sources.txt" target="_blank" rel="noopener">离线底图来源 ↗</a></div>
-          </div>
-          <div class="plots">
-            <section class="box"><div class="bar"><h2>灾情类别</h2><small>记录数 · 条</small></div><div id="breakdown"></div></section>
-            <section class="box"><div class="bar"><h2>每日报送分布</h2><small>最近 14 个有数据日 · 条</small></div><div id="series"></div></section>
+          <div class="tools">
+            <label class="field"><span data-icon="search"></span>
+              <input type="search" id="q" name="q" form="filters" maxlength="100" placeholder="搜索区划、编码或指标" aria-label="关键词">
+            </label>
+            <button id="showFilters" class="btn" data-icon="filter" aria-expanded="false" aria-controls="filters" aria-label="筛选条件"><span>筛选</span></button>
+            <button id="export" class="btn" data-icon="export" disabled>导出数据</button>
+            <button id="new" class="btn primary" data-icon="plus" aria-label="接入数据"><span>接入数据</span></button>
           </div>
         </div>
+        <form id="filters" hidden>
+          <select name="province" aria-label="报送地区" id="province"><option value="">全部地区</option></select>
+          <select name="category" aria-label="灾情类别" id="category"><option value="">全部类别</option></select>
+          <select name="carrier" aria-label="数据载体" id="carrier"><option value="">全部载体</option></select>
+          <label>从 <input name="start" type="date"></label><label>至 <input name="end" type="date"></label>
+          <button class="btn primary">查询</button><button class="btn" type="reset">重置</button>
+        </form>
+        <div class="chips" id="chips"></div>
+        <div class="scroll" id="grid">
+          <table><colgroup></colgroup><thead><tr></tr></thead><tbody id="list"></tbody></table>
+        </div>
+        <div class="page" id="pager"></div>
+        <div id="spatial" hidden>
+          <div id="atlas">
+            <div id="map" aria-label="灾情分布地图"></div>
+            <button id="fit" class="btn" data-icon="screen">全览</button>
+            <div id="mapNotice" role="status" hidden></div>
+          </div>
+          <div class="caption"><small id="precision"></small><a href="/static/map-sources.txt" target="_blank" rel="noopener">离线底图来源 ↗</a></div>
+          <div id="pointList" aria-label="地图位置"></div>
+        </div>
+      </section>
+      <section class="card" id="inspector" hidden>
+        <div class="heading"><h2>报送详情</h2><small>只读</small></div>
+        <div id="detail"></div>
       </section>
     </div>
-    <footer>MSHD 2.0　 /　M0 界面评审　 ·　仅展示原型测试夹具，不能用于实际灾情判断。</footer>
   </main>
-  <dialog id="modal"><div class="bar"><h2 id="modalTitle"></h2><button id="close" aria-label="关闭">关闭</button></div><div id="modalBody"></div></dialog>
+  <dialog id="modal">
+    <div class="heading"><h2 id="modalTitle"></h2><button class="icon" data-icon="close" id="close" aria-label="关闭"></button></div>
+    <div id="modalBody"></div>
+    <div id="stats" hidden></div>
+  </dialog>
 </body>
 </html>
