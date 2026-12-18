@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!mshd/
+!mshd/*.py
+!mshd/routes/
+!mshd/routes/*.py
+!mshd/schema.sql
+!static/
+!static/**
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.db*
