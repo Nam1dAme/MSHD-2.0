@@ -29,6 +29,7 @@ from waitress import serve  # noqa: E402
 from disaster_lifecycle_service import SCHEMA_PATH as LIFECYCLE_SCHEMA  # noqa: E402
 from disaster_lifecycle_service.lifecycle_engine.retention import expire  # noqa: E402
 from iam_audit_service import SCHEMA_PATH as AUDIT_SCHEMA  # noqa: E402
+from ingestion_service import SCHEMA_PATH as INGESTION_SCHEMA  # noqa: E402
 from internal_gateway.middleware import install_middleware  # noqa: E402
 from internal_gateway.routing import register_routes  # noqa: E402
 from mshd_shared.database import connect, init  # noqa: E402
@@ -52,7 +53,7 @@ def create_app(
         MSHD_DEMO=demo,
     )
     app.json.ensure_ascii = False
-    init(path, (LIFECYCLE_SCHEMA, AUDIT_SCHEMA))
+    init(path, (INGESTION_SCHEMA, LIFECYCLE_SCHEMA, AUDIT_SCHEMA))
     install_middleware(app, path, key)
     register_routes(app)
     return app

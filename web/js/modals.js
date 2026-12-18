@@ -162,7 +162,8 @@ export function openAdd(mode = "text", id = "", callbacks = {}) {
       ? `<label>36 位一体化编码<input id="code" required maxlength="36" value="${esc(id)}" placeholder="输入载体码为 0 的编码"></label>
  <button type="button" id="check">预览解码</button> <button type="button" id="builder" class="link">按字段编码</button><div id="result"></div>`
       : `<label>选择文件<input required id="file" name="file" type="file" ${mode === "media" ? "multiple" : 'accept=".csv,.xls,.xlsx"'}></label>
- <p>${mode === "media" ? "文件名为 36 位编码加扩展名。支持 PNG、JPG、GIF、MP3、WAV、MP4、WebM、PDF 和 BIN。" : "支持 UTF-8/GB18030 CSV、XLS 和 XLSX。首表前两列为 id 和 desc（或 description），编码列设为文本，最多 1000 行。"} 单次最多 25 MiB，任一记录有误则整批取消。</p>`;
+ <p>${mode === "media" ? "文件名为 36 位编码加扩展名。支持 PNG、JPG、GIF、MP3、WAV、MP4、WebM、PDF 和 BIN。" : "支持 UTF-8/GB18030 CSV、XLS 和 XLSX。首表前两列为 id 和 desc（或 description），编码列设为文本，最多 1000 行。"} 单次最多 25 MiB，选择“遇错继续”时合法记录照常入库并生成错误报告；否则任一行有误整批回滚。</p>
+ <label style="margin-top:10px"><input type="checkbox" name="on_error" value="continue" style="width:auto;min-height:0" checked> 遇错继续（隔离错误行并下载错误报告）</label>`;
   openBox(
     "接入数据",
     tabs(mode) +
@@ -204,7 +205,21 @@ export function openAdd(mode = "text", id = "", callbacks = {}) {
       }
       closeBox();
       await onReset();
-      toast("已接入 " + response.inserted + " 条记录");
+      if (response.failed) {
+        const url = URL.createObjectURL(
+          await api(
+            "import/batches/" + response.batch_id + "/report?format=csv",
+            "GET",
+            null,
+            true,
+          ),
+        );
+        download(url, "MSHD-import-errors-" + response.batch_id + ".csv");
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        toast(`已接入 ${response.inserted} 条，${response.failed} 条失败，已下载错误报告`);
+      } else {
+        toast("已接入 " + response.inserted + " 条记录");
+      }
     } finally {
       if (submitBtn.isConnected) submitBtn.disabled = false;
     }

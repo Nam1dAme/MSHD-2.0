@@ -397,6 +397,194 @@ class System(unittest.TestCase):
         with self.c.get("/static/js/main.js") as js_res:
             self.assertEqual(js_res.status_code, 200)
 
+    def test_20_codec_validate(self):
+        valid = self.c.post("/api/codec/validate", json={"id": SAMPLE}).json
+        self.assertTrue(valid["valid"])
+        self.assertEqual(valid["errors"], [])
+        self.assertEqual(valid["decoded"]["location"], "青海省 果洛藏族自治州 玛多县 黄河乡 果洛新村")
+        invalid = [
+            SAMPLE[1:],
+            SAMPLE[:12] + "20210229000000" + SAMPLE[26:],
+            SAMPLE[:26] + "999" + SAMPLE[29:],
+            SAMPLE[:30] + "201003",
+            "0" * 12 + SAMPLE[12:],
+        ]
+        res = self.c.post("/api/codec/validate", json={"ids": [SAMPLE, *invalid]}).json
+        self.assertEqual((res["total"], res["valid"], res["invalid"]), (6, 1, 5))
+        self.assertEqual(
+            [item["errors"][0]["error_code"] for item in res["results"][1:]],
+            ["E101", "E102", "E103", "E104", "E105"],
+        )
+        for item in res["results"][1:]:
+            self.assertFalse(item["valid"])
+            self.assertTrue(item["errors"][0]["suggestion"])
+            self.assertNotIn("decoded", item)
+        # 一次校验收集全部问题（时间、来源/载体、灾情组合、区划）。
+        bad = "000000000000" + "20210229000000" + "999" + "9" + "999999"
+        multi = self.c.post("/api/codec/validate", json={"id": bad}).json
+        self.assertEqual(
+            {e["error_code"] for e in multi["errors"]},
+            {"E102", "E103", "E104", "E105"},
+        )
+        self.assertEqual(
+            self.c.post("/api/codec/validate", json={"ids": "x"}).status_code, 400
+        )
+
+    def test_21_partial_import_report(self):
+        valid2 = SAMPLE[:26] + "100" + "0" + "401002"
+        csv_text = (
+            "id,desc\n"
+            + SAMPLE
+            + ",500 平方米\n"
+            + SAMPLE[:30]
+            + "201003,坏组合\n"
+            + SAMPLE
+            + ",重复\n"
+            + "abc,坏编码\n"
+            + valid2
+            + ",道路受损\n"
+        )
+        res = self.c.post(
+            "/api/import",
+            data={
+                "file": (io.BytesIO(csv_text.encode()), "batch.csv"),
+                "on_error": "continue",
+            },
+        )
+        self.assertEqual(res.status_code, 201)
+        body = res.json
+        self.assertEqual(
+            (body["inserted"], body["failed"], body["status"], body["total"]),
+            (2, 3, "partial", 5),
+        )
+        self.assertTrue(body["batch_id"].startswith("imp_"))
+        self.assertEqual(
+            body["report_url"], f"/api/import/batches/{body['batch_id']}/report"
+        )
+        self.assertEqual([e["line"] for e in body["errors"]], [3, 4, 5])
+        self.assertEqual(
+            [e["error_code"] for e in body["errors"]], ["E104", "E109", "E101"]
+        )
+        for error in body["errors"]:
+            self.assertTrue(error["message"] and error["suggestion"] and error["field"])
+        self.assertEqual(self.c.get("/api/reports").json["summary"]["total"], 2)
+
+        batch = self.c.get(f"/api/import/batches/{body['batch_id']}").json
+        self.assertEqual(
+            (batch["status"], batch["strategy"], batch["total"], batch["succeeded"], batch["failed"]),
+            ("partial", "continue", 5, 2, 3),
+        )
+        self.assertEqual(len(batch["errors"]), 3)
+        listed = self.c.get("/api/import/batches?limit=5").json
+        self.assertEqual(listed[0]["batch_id"], body["batch_id"])
+        self.assertEqual(self.c.get("/api/import/batches?limit=0").status_code, 400)
+        self.assertEqual(self.c.get("/api/import/batches/imp_missing").status_code, 404)
+
+        csv_res = self.c.get(f"/api/import/batches/{body['batch_id']}/report")
+        self.assertEqual(csv_res.status_code, 200)
+        self.assertIn("text/csv", csv_res.headers["Content-Type"])
+        rows = list(csv.DictReader(io.StringIO(csv_res.data.decode("utf-8-sig"))))
+        self.assertEqual(len(rows), 3)
+        self.assertEqual((rows[0]["line"], rows[0]["error_code"]), ("3", "E104"))
+        self.assertIn("suggestion", rows[0])
+
+        xlsx_res = self.c.get(
+            f"/api/import/batches/{body['batch_id']}/report?format=xlsx"
+        )
+        self.assertEqual(xlsx_res.status_code, 200)
+        self.assertIn("spreadsheetml", xlsx_res.headers["Content-Type"])
+        import openpyxl
+
+        book = openpyxl.load_workbook(io.BytesIO(xlsx_res.data))
+        try:
+            sheet = book.active
+            self.assertEqual(sheet.max_row, 4)
+            self.assertEqual(sheet["D1"].value, "error_code")
+            self.assertEqual(sheet["D2"].value, "E104")
+        finally:
+            book.close()
+        self.assertEqual(
+            self.c.get(
+                f"/api/import/batches/{body['batch_id']}/report?format=pdf"
+            ).status_code,
+            400,
+        )
+
+    def test_22_strict_failure_report(self):
+        content = (
+            "id,desc\n" + SAMPLE + ",ok\n" + SAMPLE[:30] + "201003,err"
+        ).encode()
+        res = self.c.post(
+            "/api/import", data={"file": (io.BytesIO(content), "strict.csv")}
+        )
+        self.assertEqual(res.status_code, 400)
+        body = res.json
+        self.assertEqual(body["error_code"], "E104")
+        self.assertTrue(body["batch_id"] and body["suggestion"])
+        self.assertEqual(
+            body["report_url"], f"/api/import/batches/{body['batch_id']}/report"
+        )
+        self.assertEqual(self.c.get("/api/reports").json["summary"]["total"], 0)
+        batch = self.c.get(f"/api/import/batches/{body['batch_id']}").json
+        self.assertEqual(
+            (batch["status"], batch["strategy"], batch["total"], batch["succeeded"], batch["failed"]),
+            ("failed", "abort", 2, 0, 1),
+        )
+        self.assertEqual(
+            (batch["errors"][0]["line"], batch["errors"][0]["error_code"]), (3, "E104")
+        )
+
+        # 主键冲突严格模式返回 409，同时保留错误报告。
+        self.assertEqual(self.add().status_code, 201)
+        dup = ("id,desc\n" + SAMPLE + ",dup").encode()
+        conflict = self.c.post(
+            "/api/import", data={"file": (io.BytesIO(dup), "dup.csv")}
+        )
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json["error_code"], "E109")
+        rep = self.c.get(f"/api/import/batches/{conflict.json['batch_id']}").json
+        self.assertEqual((rep["errors"][0]["line"], rep["errors"][0]["error_code"]), (2, "E109"))
+
+        # 文件级解析失败同样生成可追溯的失败批次报告。
+        bad = self.c.post(
+            "/api/import", data={"file": (io.BytesIO(b"bad"), "bad.csv")}
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.json["error_code"], "E205")
+        failed = self.c.get(f"/api/import/batches/{bad.json['batch_id']}").json
+        self.assertEqual((failed["status"], failed["filename"]), ("failed", "bad.csv"))
+
+    def test_23_partial_media_report(self):
+        valid_files = sorted(SAMPLES.glob("632*"))
+        bad_magic = (io.BytesIO(b"bad"), valid_files[0].name)
+        stem = valid_files[0].stem
+        wrong_carrier = (
+            io.BytesIO(b"ID3" + b"0" * 64),
+            stem[:29] + "0" + stem[30:] + ".png",
+        )
+        data = MultiDict(
+            [("mode", "media"), ("on_error", "continue")]
+            + [("file", (io.BytesIO(f.read_bytes()), f.name)) for f in valid_files]
+            + [("file", bad_magic), ("file", wrong_carrier)]
+        )
+        res = self.c.post("/api/import", data=data)
+        self.assertEqual(res.status_code, 201)
+        body = res.json
+        self.assertEqual((body["inserted"], body["failed"], body["status"]), (3, 2, "partial"))
+        self.assertEqual(
+            [e["error_code"] for e in body["errors"]], ["E203", "E202"]
+        )
+        self.assertEqual(
+            body["errors"][0]["target"], valid_files[0].name
+        )
+        self.assertEqual(self.c.get("/api/reports").json["summary"]["total"], 3)
+        # 全部失败时批次状态为 failed，但错误报告仍可查询下载。
+        only_bad = MultiDict([("mode", "media"), ("on_error", "continue"), ("file", (io.BytesIO(b"bad"), valid_files[0].name))])
+        failed = self.c.post("/api/import", data=only_bad).json
+        self.assertEqual((failed["inserted"], failed["failed"], failed["status"]), (0, 1, "failed"))
+        detail = self.c.get(f"/api/import/batches/{failed['batch_id']}").json
+        self.assertEqual(detail["errors"][0]["error_code"], "E203")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

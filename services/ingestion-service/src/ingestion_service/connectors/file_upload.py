@@ -8,12 +8,35 @@ from ingestion_service.parsers.excel_text import spreadsheet
 from ingestion_service.parsers.media import media
 
 
-def collect_uploads(files: Sequence[Any], mode: str | None, desc: str) -> list[dict[str, Any]]:
-    """解析表格或命名多媒体附件，返回待入库记录列表。"""
+def collect_uploads(
+    files: Sequence[Any], mode: str | None, desc: str, partial: bool = False
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """解析表格或命名多媒体附件。
+
+    返回 (待入库记录列表, 解析阶段错误列表)。
+    严格模式下遇到首个解析/校验错误立即抛出 ValueError（与原行为一致）；
+    partial=True 时隔离单个媒体文件的错误，继续收集其余合法文件。
+    """
     if not files:
         raise ValueError("请上传文件")
     if mode == "media":
-        return [media(f.filename, f.read(), desc) for f in files]
+        items: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+        for upload in files:
+            try:
+                items.append(media(upload.filename, upload.read(), desc))
+            except ValueError as exc:
+                if not partial:
+                    raise
+                errors.append(
+                    {
+                        "line": None,
+                        "target": getattr(upload, "filename", None),
+                        "error": str(exc),
+                        "raw_value": getattr(upload, "filename", None),
+                    }
+                )
+        return items, errors
     if len(files) == 1:
-        return spreadsheet(files[0])
+        return spreadsheet(files[0]), []
     raise ValueError("表格每次限一个文件")

@@ -46,7 +46,7 @@ npm install
 ## 4. 提交 PR 前自检
 
 ```bash
-# 1. 后端 19 组隔离测试
+# 1. 后端 23 组隔离测试
 python -B tests/test_system.py
 
 # 2. 性能基准检查（默认输出到 tmp/perf.json，不污染仓库）

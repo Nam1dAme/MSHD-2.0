@@ -64,7 +64,11 @@ def install_middleware(app: Flask, path, key: str) -> None:
 
     @app.errorhandler(ValueError)
     def invalid(exc: ValueError):
-        return jsonify(error=str(exc)), 409 if isinstance(exc, Conflict) else 400
+        payload = {"error": str(exc)}
+        report = getattr(exc, "report", None)
+        if isinstance(report, dict):
+            payload.update(report)
+        return jsonify(payload), 409 if isinstance(exc, Conflict) else 400
 
     @app.errorhandler(HTTPException)
     def failed(exc: HTTPException):

@@ -68,6 +68,41 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/codec/validate:
+    post:
+      summary: 校验单个编码或批量 ids，返回全部问题（错误码/字段/修复建议）及解码结果
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/CodecRequest"
+                - type: object
+                  properties:
+                    ids:
+                      type: array
+                      maxItems: 5000
+                      items: { type: string }
+                  required: [ids]
+      responses:
+        "200":
+          description: 单个校验结果（含 id/valid/errors[/decoded]）；批量时含 total/valid/invalid/results
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/CodecValidation"
+                  - type: object
+                    properties:
+                      total: { type: integer }
+                      valid: { type: integer }
+                      invalid: { type: integer }
+                      results:
+                        type: array
+                        items: { $ref: "#/components/schemas/CodecValidation" }
+        "400":
+          $ref: "#/components/responses/Error"
   /api/reports:
     get:
       summary: 查询统计、分组、分页明细与可选地图点位
@@ -121,16 +156,78 @@ paths:
                 desc:
                   type: string
                   maxLength: 2000
+                on_error:
+                  type: string
+                  enum: [abort, continue]
+                  default: abort
+                  description: abort 整批原子回滚；continue 部分成功并逐行隔离错误（隔离时返回 failed 与 errors）
                 file:
                   type: array
                   items: { type: string, format: binary }
               required: [file]
       responses:
         "201":
-          $ref: "#/components/responses/Inserted"
+          $ref: "#/components/responses/ImportProcessed"
         "400":
           $ref: "#/components/responses/Error"
         "409":
+          $ref: "#/components/responses/Error"
+  /api/import/batches:
+    get:
+      summary: 返回最近的导入批次摘要列表
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+      responses:
+        "200":
+          description: 批次摘要列表（按创建时间倒序）
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ImportBatchSummary" }
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/import/batches/{batch_id}:
+    parameters:
+      - name: batch_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 返回单个导入批次摘要及全部错误明细
+      responses:
+        "200":
+          description: 批次详情
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportBatch" }
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/import/batches/{batch_id}/report:
+    parameters:
+      - name: batch_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 下载导入错误报告（CSV 或 XLSX）
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, xlsx], default: csv }
+      responses:
+        "200":
+          description: 错误报告文件
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
   /api/reports/{code}:
     parameters:
@@ -299,13 +396,17 @@ components:
       schema: { type: string, enum: ["1"] }
   responses:
     Error:
-      description: 请求错误
+      description: 请求错误；导入失败时附带批次定位与修复建议
       content:
         application/json:
           schema:
             type: object
             properties:
               error: { type: string }
+              batch_id: { type: string }
+              error_code: { type: string }
+              suggestion: { type: string }
+              report_url: { type: string }
     Inserted:
       description: 写入成功
       content:
@@ -314,6 +415,11 @@ components:
             type: object
             properties:
               inserted: { type: integer, minimum: 1 }
+    ImportProcessed:
+      description: 导入请求已处理（成功 / 部分成功 / 全部失败均会生成批次报告）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ImportResult" }
   schemas:
     Config:
       type: object
@@ -332,6 +438,65 @@ components:
         code: { type: string, pattern: "^[0-9]{12}$" }
         province: { type: string }
         location: { type: string }
+    CodecIssue:
+      type: object
+      properties:
+        error_code: { type: string, examples: ["E102"] }
+        field: { type: string }
+        message: { type: string }
+        suggestion: { type: string }
+    CodecValidation:
+      type: object
+      properties:
+        id: { type: string }
+        valid: { type: boolean }
+        errors:
+          type: array
+          items: { $ref: "#/components/schemas/CodecIssue" }
+        decoded: { $ref: "#/components/schemas/DecodedCode" }
+    ImportErrorItem:
+      type: object
+      properties:
+        line: { type: [integer, "null"], description: 表格行号（表头为第 1 行）或文件序号 }
+        target: { type: [string, "null"], description: 编码或文件名 }
+        error_code: { type: string }
+        field: { type: string }
+        message: { type: string }
+        suggestion: { type: string }
+        raw_value: { type: [string, "null"] }
+    ImportResult:
+      type: object
+      properties:
+        inserted: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        batch_id: { type: string }
+        status: { type: string, enum: [success, partial, failed] }
+        total: { type: integer }
+        report_url: { type: string }
+        errors:
+          type: array
+          items: { $ref: "#/components/schemas/ImportErrorItem" }
+    ImportBatchSummary:
+      type: object
+      properties:
+        batch_id: { type: string }
+        source: { type: string }
+        filename: { type: [string, "null"] }
+        mode: { type: string }
+        strategy: { type: string, enum: [abort, continue] }
+        status: { type: string, enum: [success, partial, failed] }
+        total: { type: integer }
+        succeeded: { type: integer }
+        failed: { type: integer }
+        created_at: { type: integer }
+    ImportBatch:
+      allOf:
+        - { $ref: "#/components/schemas/ImportBatchSummary" }
+        - type: object
+          properties:
+            errors:
+              type: array
+              items: { $ref: "#/components/schemas/ImportErrorItem" }
     CodecRequest:
       type: object
       description: 传入 id 直接解码；否则按 7 段定宽数字字符串编码后解码

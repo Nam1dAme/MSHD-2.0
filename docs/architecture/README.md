@@ -22,12 +22,14 @@ MSHD-2.0/
 │   └── openapi.yaml                    # 现有 HTTP 接口契约
 ├── services/
 │   ├── ingestion-service/
+│   │   ├── migrations/001_import.sql   # 接入批次与错误报告表
 │   │   └── src/ingestion_service/
-│   │       ├── api.py                  # POST /api/codec、/api/import、/api/reports
+│   │       ├── api.py                  # /api/codec、/api/codec/validate、/api/import、/api/import/batches*、POST /api/reports
 │   │       ├── connectors/file_upload.py
 │   │       ├── parsers/{excel_text.py, media.py}
 │   │       ├── codec/{__init__.py, engine.py}
-│   │       └── orchestrator/batch_orchestrator.py
+│   │       ├── orchestrator/batch_orchestrator.py
+│   │       └── batch_report/{error_catalog.py, report_builder.py, report_exporter.py}
 │   ├── standard-geo-service/
 │   │   └── src/standard_geo_service/
 │   │       ├── api.py                  # GET /api/config、/api/regions
@@ -79,8 +81,9 @@ MSHD-2.0/
 | **ingestion-service** 接入与解码 | `connectors` | `connectors/file_upload.py`（Multipart/ZIP 上传通道） |
 | | `parsers` | `parsers/excel_text.py`（CSV/XLS/XLSX）、`parsers/media.py`（图片/音频/视频/其他魔数校验） |
 | | `codec` | `codec/engine.py`（结构/时间戳、来源载体、灾种-指标联动、区划快照四级校验 + encode）、`codec/__init__.py`（导出字典快照） |
-| | `orchestrator` | `orchestrator/batch_orchestrator.py`（接入 → 校验解码 → 生命周期入库） |
-| | `api` | `api.py`（`/api/codec`、`/api/import`、POST `/api/reports`） |
+| | `orchestrator` | `orchestrator/batch_orchestrator.py`（接入 → 校验解码 → 生命周期入库；支持 `abort` 原子整批与 `on_error=continue` 部分成功两种策略） |
+| | `batch_report` | `batch_report/error_catalog.py`（E1xx/E2xx 错误码、字段、修复建议）、`report_builder.py`（批次/错误落库与查询）、`report_exporter.py`（CSV/XLSX 导出） |
+| | `api` | `api.py`（`/api/codec`、`/api/codec/validate`、`/api/import`、`/api/import/batches*`、POST `/api/reports`）；`migrations/001_import.sql` |
 | **standard-geo-service** 编码标准与空间基准 | `coding_spec` | `coding_spec/rule_book.py`（来源码/载体码/五大类-子类-指标字典、`MSHD_EXTRA_SOURCES` 扩展来源） |
 | | `admin_division` | `admin_division/region_directory.py`（数字前缀/中文地名检索 LRU 缓存、12 位地理码定位） |
 | | `api` | `api.py`（`/api/config`、`/api/regions`） |
@@ -116,7 +119,7 @@ MSHD-2.0/
 
 | 服务 | 规划模块 | 演进内容 |
 | :--- | :--- | :--- |
-| ingestion-service | `ports/`、`adapters/`、`media_staging/`、`batch_report/` | 远程标准快照同步、对象存储暂存与补偿、批次错误报告、事件总线投递 |
+| ingestion-service | `ports/`、`adapters/`、`media_staging/` | 远程标准快照同步、对象存储暂存与补偿、事件总线投递 |
 | standard-geo-service | `spatial_geocoder/` | 12 位区划码 → 中心点经纬度 / GeoJSON 边界服务 |
 | disaster-lifecycle-service | `lineage_tracker/`、`outbox_publisher/`、状态机策略 | 历史版本链、数据血缘图、事务发件箱、热/温/冷分级迁移 |
 | situation-analytics-service | `event_projector/`、`realtime_push/` | CQRS 事件投影、WebSocket/SSE 实时推送 |
@@ -137,8 +140,23 @@ MSHD-2.0/
 ## 7. 验证方式
 
 ```bash
-python -B tests/test_system.py   # 19 组隔离后端验收（导入/导出/事务/权限/地图/回归）
+python -B tests/test_system.py   # 23 组隔离后端验收（导入/导出/事务/权限/地图/编码校验/错误报告/回归）
 python -B tests/perf.py          # 性能基准（输出 tmp/perf.json）
 node --check web/js/main.js      # 前端入口语法检查
 python -B -m mshd --demo         # 演示模式启动，浏览器访问 http://127.0.0.1:8066/
 ```
+
+## 8. 接入增强与开源资源复用
+
+- **36 位编码可诊断校验**：`codec/engine.py` 将校验拆为 `diagnose()` / `decode()` / `validate()`；`POST /api/codec/validate` 支持单个 `id` 或批量 `ids`（≤5000），一次性返回全部问题（`E101`~`E105`：格式、时间、来源/载体、灾类组合、区划）与修复建议。
+- **导入异常处理与错误报告**：`POST /api/import` 默认 `on_error=abort`（整批原子回滚）；传入 `on_error=continue` 启用部分成功（灾情聚合根以 SQLite `SAVEPOINT` 逐行隔离），合法记录照常入库；每个批次写入 `import_batch` / `import_error`，可通过 `GET /api/import/batches`、`GET /api/import/batches/<id>` 查询，并通过 `GET /api/import/batches/<id>/report?format=csv|xlsx` 下载结构化错误报告（含行号/文件名/原始值/错误码/字段/说明/修复建议）。严格模式失败时错误响应也会附带 `batch_id`、`error_code`、`suggestion`、`report_url`。
+- **开源代码集成**（GitHub 仓库 → 本项目落点）：
+
+| 开源项目 / 库 | 许可 | 集成位置与用途 |
+| :--- | :--- | :--- |
+| [h2non/filetype.py](https://github.com/h2non/filetype.py) v1.2.0 | MIT | 写入 `requirements.txt`，在 `services/ingestion-service/.../parsers/media.py` 用 `filetype.match()` 按魔数库识别图片/音频/视频/PDF，替代/增强手写魔数表；对库未覆盖的 WebM 与短文件头保留兼容回退，保证原测试语义不变 |
+| openpyxl 3.1.5 | MIT | 已有依赖：`parsers/excel_text.py` 读 XLSX；新增 `batch_report/report_exporter.py` 生成 XLSX 错误报告 |
+| xlrd 2.0.2 | BSD | 已有依赖：`parsers/excel_text.py` 读 XLS（含老师课程工作簿） |
+| Flask / Waitress / defusedxml | BSD / ZPL / PSF | 已有依赖：网关、路由、WSGI 服务与 XML 安全解析 |
+
+调研过 [frictionlessdata/frictionless-py](https://github.com/frictionlessdata/frictionless-py)、[matthijsbrouwer/excel-validator](https://github.com/matthijsbrouwer/excel-validator) 等表格校验项目，但其 schema 体系与本项目“36 位编码 + 区划/灾种联动字典”强定制规则不匹配、依赖较重，未整体引入；仅复用了其“错误码 + 定位 + 修复建议 + 报告导出”的设计思路，由 `batch_report/` 轻量实现。全仓库沿用原型已有的 Flask/Waitress/SQLite/原生 ES Modules/Leaflet 技术栈，不重复造轮子。
