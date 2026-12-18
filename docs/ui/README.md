@@ -46,7 +46,11 @@ node --check docs/ui/review.js
 node --check docs/ui/map.js
 node --check tests/prototype.cjs
 python -B docs/ui/preview.py --check
+ruff check docs/ui/preview.py
+ruff format --check docs/ui/preview.py
 ```
+
+在 WSL2 上使用 Ruff 0.14.10 检查预览脚本，整理导入顺序后两项均通过。更新 [CI](../../.github/workflows/ci.yml) 后在 Node 22.23.2 逐项执行同一语法检查循环，14 个文件均通过，其中包含两个设计稿模块。浏览器回归在本机另行执行。
 
 2026-12-18，Windows、Python 3.13.9、Node 24.12.0、Playwright 1.66.0，无头 Chrome。用 python -B -S 和已核验的 lib/vendor 隔离执行。实测 97 条原型夹具，管理页总数和编码分段、翻页、图像预览、日志、筛选导出、地图 6 组点位及跳转、五种状态、拒绝写入和拦截外部请求均通过。1920×1080 核对两页截图，1366×844、390×844 核对整页宽度。移动端表格允许局部横向滚动。
 

@@ -10,9 +10,10 @@ from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from mshd import create_app, seed  # noqa: E402
 from flask import abort, request, send_from_directory  # noqa: E402
 from waitress import create_server  # noqa: E402
+
+from mshd import create_app, seed  # noqa: E402
 
 
 def preview(db):
