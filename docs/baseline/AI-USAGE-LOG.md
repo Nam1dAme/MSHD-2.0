@@ -5,7 +5,9 @@
 | 日期/成员 | Milestone/Issue | AI工具与任务 | 输入约束/建议摘要 | 人工判断及修改 | 验证方法与实际结果 | 证据路径/PR | 体会/限制 |
 |---|---|---|---|---|---|---|---|
 | 2026-12-17 / 仓库初始化 | M0 [#1](https://github.com/Nam1dAme/MSHD-2.0/issues/1) | Codex 核查原型，整合文档、模板和 GitHub 任务 | 按所有者要求保留代码与历史，隔离复测，登记 XLS 哈希差异 | 用户明确仅初始化，团队分工、依赖锁定和共同评审待确认 | LFS、后端 19 项、JS 11 项、性能及离线包通过。浏览器首轮 CSP 报错，换用 Playwright 1.66.0 后三组通过 | [接管记录](M0-HANDOVER.md)及 [PR #10](https://github.com/Nam1dAme/MSHD-2.0/pull/10) | 单机结果仅用于原型评估，不能证明 M0 已验收 |
+| 2026-12-18 / 架构重构与接入增强 | M1 A-04/A-05/A-06（待建 Issue） | DeepSeek V4.1 (OpenCode) 按 `architecture_design.md` 重组目录为六大服务包与双网关；完善 36 位编码可诊断校验、导入错误隔离与报告 | 约束：保持 `python -m mshd`、全部 `/api/*` 与 `/static/*` 兼容，功能不变；调研 GitHub 开源项目，复用 `h2non/filetype.py` 魔数识别，未引入过重的 frictionless 校验框架 | AI 提出目录边界、SAVEPOINT 逐行隔离、错误码目录与报告导出方案；采用前经本地测试验证；团队/仓库所有者人工评审待完成 | `python -B tests/test_system.py`：23 组通过；`python -B tests/perf.py` P95 达标；编码语法与 OpenAPI YAML 校验通过；未运行 Playwright（本机无 node_modules）与离线打包测试 | 分支 `refactor/architecture-alignment`，提交 `0caa9d7`、`b952e82` | 结果是单进程模块化单体，未引入网络微服务/事件总线；报告与校验规则需与 B/C 成员按公共契约评审 |
 | 2026-12-18 / C | M0 [#8](https://github.com/Nam1dAme/MSHD-2.0/issues/8) | Codex 编写单容器配置、回归与部署图 | 保留非回环鉴权，单独挂载区划库，使用独立项目验证重启 | 用户确认角色 C，部署主机和版本锁定待团队复核 | Compose 配置、Windows 与 WSL2 原生进程重启及 Windows 浏览器回归通过，本机缺少 Docker 引擎 | [环境与用例](../deployment/m0.md) | 原生进程重启与容器卷重建分开验收 |
+| 2026-12-19 / C | M0 [#8](https://github.com/Nam1dAme/MSHD-2.0/issues/8) | Codex 修复镜像构建 | 同步 #13 后 COPY static 失败 | 按已合入目录保留单容器和原静态 URL，恢复同步时遗漏的团队记录 | 临时运行目录核对 3 份迁移、原生启动及重启，容器以 CI 为准 | [PR #12](https://github.com/Nam1dAme/MSHD-2.0/pull/12) | 打包路径与网关 URL 分别检查 |
 
 ## 典型案例记录模板
 - 任务及需求编号：

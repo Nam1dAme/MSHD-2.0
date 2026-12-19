@@ -37,6 +37,9 @@ def verify(port, token, *, initial):
         raise AssertionError("Unexpected demo mode")
     if b"MSHD" not in request(port, "/") or b"centers" not in request(port, "/static/atlas.json"):
         raise AssertionError("Missing web assets")
+    for asset in ("js/main.js", "style.css", "leaflet/leaflet.js"):
+        if request(port, f"/static/{asset}") != (ROOT / "web" / asset).read_bytes():
+            raise AssertionError(f"Unexpected web asset: {asset}")
     total = json.loads(request(port, "/api/reports", token))["summary"]["total"]
     if total != (0 if initial else 1):
         raise AssertionError(f"Unexpected record count {total}")

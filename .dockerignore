@@ -2,11 +2,12 @@
 !requirements.txt
 !mshd/
 !mshd/*.py
-!mshd/routes/
-!mshd/routes/*.py
-!mshd/schema.sql
-!static/
-!static/**
+!libs/*/src/**/*.py
+!services/*/src/**/*.py
+!services/*/migrations/*.sql
+!gateways/*/src/**/*.py
+!web/
+!web/**
 **/__pycache__/
 **/*.pyc
 **/.env*
