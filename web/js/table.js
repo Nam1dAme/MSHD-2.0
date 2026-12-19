@@ -8,7 +8,6 @@ import {
   CAT_ICONS,
   COLS,
   COL_WIDTHS,
-  TAGS,
   dismiss,
   esc,
   field,
@@ -22,7 +21,7 @@ export function renderCategories(onApply) {
   $("categories").innerHTML = Object.entries({ 0: "全部灾情", ...state.cfg.categories })
     .map(
       ([k, v]) =>
-        `<button data-cat="${k === "0" ? "" : k}" title="${esc(v)}">${icon(CAT_ICONS[k] || "list")}<span>${esc(v)}</span></button>`,
+        `<button data-cat="${k === "0" ? "" : k}" title="${esc(v)}">${icon(CAT_ICONS[k] || "list")}<span>${esc(v)}</span><i></i><b></b></button>`,
     )
     .join("");
   $("categories").onclick = (e) => {
@@ -34,8 +33,12 @@ export function renderCategories(onApply) {
   };
 }
 
+let renderedFilter;
+
 /** 同一组筛选项贯穿总览、地图与明细；清除分类保留其余条件。 */
 export function renderChips() {
+  if (renderedFilter === state.filter) return;
+  renderedFilter = state.filter;
   const labels = {
     source: state.cfg.sources,
     carrier: state.cfg.carriers,
@@ -57,8 +60,22 @@ export function renderChips() {
   });
 }
 
+let previousTable;
 export function renderTable(d, onLoad) {
-  const show = (i) => state.view !== "data" || !state.hiddenCols.has(i);
+  const show = (i) => innerWidth <= 740 || !state.hiddenCols.has(i);
+  const signature = JSON.stringify([
+    d.items,
+    d.summary.total,
+    d.size,
+    state.page,
+    COLS.map((_, i) => show(i)),
+    small(),
+    Boolean(state.filter),
+  ]);
+  if (previousTable === signature) return;
+  previousTable = signature;
+  const focused = document.activeElement.closest("#management [data-id], #pager button, #size");
+  const oldRows = new Map(Array.from($("list").rows, (row) => [row.dataset.row, row.textContent]));
   const visibleCount = COLS.filter((_, i) => show(i)).length;
   const width = COL_WIDTHS.reduce((s, x, i) => s + (show(i) ? x : 0), 0);
   const host = $("grid").querySelector("table");
@@ -74,22 +91,30 @@ export function renderTable(d, onLoad) {
     d.items
       .map((r) => {
         const loc = r.location.split(" ");
-        const c = TAGS[(+r.category - 1) % TAGS.length];
+
         const cells = [
           `${r.occurred.slice(0, 10)}<small>${r.occurred.slice(11)}</small>`,
           `<span title="${esc(r.location)}">${esc(loc[0] + " " + (loc[2] || ""))}</span><small title="${esc(r.location)}">${esc(loc.slice(3).join(" "))}</small>`,
           `<span title="${esc(r.origin)}">${esc(r.origin)}</span>`,
-          `<span class="tag badge" style="background:${c}10;color:${c}">${esc(r.kind)}</span>`,
+          `<span class="badge">${esc(r.kind)}</span>`,
           `${esc(r.subtype)}<small>${esc(r.metric)}</small>`,
           esc(r.desc) || "—",
           `<span class="type">${icon(CARRIER_ICONS[r.carrier] || "file", 16)}${esc(r.form)}</span>`,
-          `<button class="link" data-id="${r.id}">详情</button>`,
+          `<button class="link" data-id="${r.id}" aria-label="查看${esc(r.location)}报送详情" title="查看详情">${icon("next", 16)}</button>`,
         ];
-        return `<tr data-row="${r.id}">${cells.map((x, i) => (show(i) ? `<td${i === 5 ? ` title="${esc(r.desc)}"` : ""}>${x}</td>` : "")).join("")}</tr>`;
+        return `<tr data-row="${r.id}">${cells.map((x, i) => (show(i) ? `<td data-col="${i}"${i === 5 ? ` title="${esc(r.desc)}"` : ""}>${x}</td>` : "")).join("")}</tr>`;
       })
       .join("") ||
-    `<tr><td colspan="${visibleCount}" class="empty">${state.filter ? "没有匹配记录，请调整筛选条件" : "暂无报送，请接入数据" + (state.cfg.demo ? "" : "。查看模拟数据请以 --demo 模式启动")}</td></tr>`;
+    `<tr><td colspan="${visibleCount}" class="empty">${state.filter ? "没有匹配记录，请调整筛选条件" : "暂无报送，可通过「接入数据」导入表格或附件。"}</td></tr>`;
 
+  for (const row of $("list").rows) {
+    if (
+      row.dataset.row &&
+      oldRows.has(row.dataset.row) &&
+      oldRows.get(row.dataset.row) !== row.textContent
+    )
+      row.classList.add("updated");
+  }
   const total = Math.max(1, Math.ceil(d.summary.total / d.size));
   const pages = Array.from(
     { length: Math.min(small() ? 3 : 5, total) },
@@ -97,6 +122,17 @@ export function renderTable(d, onLoad) {
   );
   $("pager").innerHTML =
     `<small id="pageInfo">共 ${d.summary.total} 条　第 ${state.page} / ${total} 页</small><span class="space"></span><select aria-label="每页数量" id="size">${[10, 20, 50].map((n) => `<option ${n === state.size ? "selected" : ""} value="${n}">${n} 条/页</option>`).join("")}</select><button id="prev" aria-label="上一页" ${state.page <= 1 ? "disabled" : ""}>${icon("prev", 14)}</button>${pages.map((n) => `<button data-page="${n}" class="${state.page === n ? "on" : ""}">${n}</button>`).join("")}<button id="next" aria-label="下一页" ${state.page >= total ? "disabled" : ""}>${icon("next", 14)}</button>`;
+  if (focused) {
+    const target = focused.id
+      ? $(focused.id)
+      : [...$("management").querySelectorAll("[data-id],[data-page]")].find((b) =>
+          focused.dataset.id
+            ? b.dataset.id === focused.dataset.id
+            : b.dataset.page === focused.dataset.page,
+        );
+    const fallback = $("pager").querySelector(".on");
+    (target && !target.disabled ? target : fallback)?.focus({ preventScroll: true });
+  }
   $("size").onchange = (e) => {
     state.size = Number(e.target.value);
     onLoad(1);
