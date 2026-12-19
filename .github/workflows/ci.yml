@@ -36,6 +36,6 @@ jobs:
 
       - name: Check frontend ES modules and test scripts syntax
         run: |
-          for f in web/js/*.js tests/*.cjs scripts/docs/figures.cjs; do
+          for f in web/js/*.js docs/ui/*.js tests/*.cjs scripts/docs/figures.cjs; do
             node --check "$f"
           done
