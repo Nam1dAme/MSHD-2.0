@@ -6,8 +6,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from mshd import ingest, store
-from mshd.config import SAMPLES_DIR
+from disaster_lifecycle_service.domain_aggregate.disaster_record import insert
+from ingestion_service.parsers.media import media
+from mshd_shared.config import SAMPLES_DIR
+from mshd_shared.database import connect
 
 SAMPLE = "632626200206202105220204001010302001"
 SAMPLES = SAMPLES_DIR
@@ -15,7 +17,7 @@ SAMPLES = SAMPLES_DIR
 
 def load(path: Path | str) -> None:
     """若演示库已有审计记录则直接返回，避免重启覆盖演练过程。"""
-    db = store.connect(path)
+    db = connect(path)
     try:
         if db.execute("SELECT 1 FROM audit LIMIT 1").fetchone():
             return
@@ -54,7 +56,7 @@ def load(path: Path | str) -> None:
                 )
         for f in sorted(SAMPLES.iterdir(), key=lambda p: p.name):
             if len(f.stem) == 36 and f.stem.startswith(SAMPLE[:26]):
-                items.append(ingest.media(f.name, f.read_bytes(), "演示素材"))
+                items.append(media(f.name, f.read_bytes(), "演示素材"))
         examples = {
             "632626": (98.21, 34.91, [15, 40, 80]),
             "513201": (102.21, 31.91, [8, 20, 35]),
@@ -66,6 +68,6 @@ def load(path: Path | str) -> None:
         for item in items:
             lon, lat, radii = examples[item["id"][:6]]
             item.update(geo=dict(lon=lon, lat=lat, radii=radii), simulated=True)
-        store.insert(db, items)
+        insert(db, items)
     finally:
         db.close()
