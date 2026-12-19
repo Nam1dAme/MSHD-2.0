@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from typing import Any, Mapping
 
 from mshd_shared.config import ensure_vendor_path
 
 ensure_vendor_path()
 from openpyxl import Workbook  # noqa: E402
+
+# XML 1.0 禁止的字符可能出现在被拒的 CSV 编码中，导出时显示其转义值。
+_INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 CSV_HEADERS = [
     "batch_id",
@@ -41,9 +45,15 @@ def _rows(batch: Mapping[str, Any]) -> list[list[Any]]:
 
 def _safe(value: Any) -> Any:
     """防止错误文本以公式前缀开头导致表格公式注入。"""
-    if isinstance(value, str) and value[:1] in ("=", "+", "@"):
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
     return value
+
+
+def _xlsx_cell(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    return _safe(_INVALID_XML.sub(lambda m: ascii(m[0])[1:-1], value))
 
 
 def export_csv(batch: Mapping[str, Any]) -> bytes:
@@ -63,7 +73,7 @@ def export_xlsx(batch: Mapping[str, Any]) -> bytes:
     sheet.title = "导入错误报告"
     sheet.append(CSV_HEADERS)
     for row in _rows(batch):
-        sheet.append([_safe(value) for value in row])
+        sheet.append([_xlsx_cell(value) for value in row])
     sheet.freeze_panes = "A2"
     widths = [18, 8, 30, 12, 16, 42, 60, 38]
     for index, width in enumerate(widths, 1):
