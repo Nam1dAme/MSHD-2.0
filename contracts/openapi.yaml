@@ -1,0 +1,637 @@
+openapi: 3.1.0
+info:
+  title: MSHD 2.0 API
+  version: "2.0"
+  description: |
+    多源异构灾情数据一体化编码管理系统对外 HTTP 契约。
+    路径与原型保持兼容，统一前缀 /api；错误响应统一为 {"error": "中文提示"}。
+    除 GET /api/health 外，若部署时设置了 MSHD_TOKEN，所有接口需携带
+    Authorization: Bearer <token>。
+servers:
+  - url: http://127.0.0.1:8066
+paths:
+  /api/health:
+    get:
+      summary: 健康检查（同时探测只读区划库与业务库）
+      responses:
+        "200":
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+                  version: { type: string }
+  /api/config:
+    get:
+      summary: 下发前端字典、保留天数与演示标记
+      responses:
+        "200":
+          description: 字典与运行配置
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Config" }
+  /api/regions:
+    get:
+      summary: 按 2~40 位数字前缀或中文地名检索候选行政区划（最多 30 条）
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 40 }
+      responses:
+        "200":
+          description: 区划列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Region" }
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/codec:
+    post:
+      summary: 解析完整 36 位编码，或由 7 段字段组装并校验语义
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodecRequest" }
+      responses:
+        "200":
+          description: 解码后的语义字典
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DecodedCode" }
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/codec/validate:
+    post:
+      summary: 校验单个编码或批量 ids，返回全部问题（错误码/字段/修复建议）及解码结果
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/CodecRequest"
+                - type: object
+                  properties:
+                    ids:
+                      type: array
+                      maxItems: 5000
+                      items: { type: string }
+                  required: [ids]
+      responses:
+        "200":
+          description: 单个校验结果（含 id/valid/errors[/decoded]）；批量时含 total/valid/invalid/results
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/CodecValidation"
+                  - type: object
+                    properties:
+                      total: { type: integer }
+                      valid: { type: integer }
+                      invalid: { type: integer }
+                      results:
+                        type: array
+                        items: { $ref: "#/components/schemas/CodecValidation" }
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/reports:
+    get:
+      summary: 查询统计、分组、分页明细与可选地图点位
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - $ref: "#/components/parameters/Source"
+        - $ref: "#/components/parameters/Category"
+        - $ref: "#/components/parameters/Carrier"
+        - $ref: "#/components/parameters/Province"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Start"
+        - $ref: "#/components/parameters/End"
+        - $ref: "#/components/parameters/Map"
+      responses:
+        "200":
+          description: 统计汇总、分组、分页明细与点位
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportSearch" }
+        "400":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: 接入单条文字报送及可选空间范围
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewReport" }
+      responses:
+        "201":
+          $ref: "#/components/responses/Inserted"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/import:
+    post:
+      summary: 批量导入电子表格（CSV/XLS/XLSX）或命名多媒体附件
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                mode:
+                  type: string
+                  enum: [sheet, media]
+                  default: sheet
+                desc:
+                  type: string
+                  maxLength: 2000
+                on_error:
+                  type: string
+                  enum: [abort, continue]
+                  default: abort
+                  description: abort 整批原子回滚；continue 部分成功并逐行隔离错误（隔离时返回 failed 与 errors）
+                file:
+                  type: array
+                  items: { type: string, format: binary }
+              required: [file]
+      responses:
+        "201":
+          $ref: "#/components/responses/ImportProcessed"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/import/batches:
+    get:
+      summary: 返回最近的导入批次摘要列表
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+      responses:
+        "200":
+          description: 批次摘要列表（按创建时间倒序）
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ImportBatchSummary" }
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/import/batches/{batch_id}:
+    parameters:
+      - name: batch_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 返回单个导入批次摘要及全部错误明细
+      responses:
+        "200":
+          description: 批次详情
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportBatch" }
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/import/batches/{batch_id}/report:
+    parameters:
+      - name: batch_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: 下载导入错误报告（CSV 或 XLSX）
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, xlsx], default: csv }
+      responses:
+        "200":
+          description: 错误报告文件
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/reports/{code}:
+    parameters:
+      - $ref: "#/components/parameters/Code"
+    get:
+      summary: 查询单条报送详情及空间位置
+      responses:
+        "200":
+          description: 报送详情
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportDetail" }
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      summary: 修订指标说明与/或空间位置（原子事务，失败回滚）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateReport" }
+      responses:
+        "200":
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: { type: integer, const: 1 }
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: 永久删除记录与关联附件（空间信息级联删除）
+      responses:
+        "200":
+          description: 删除成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: integer, const: 1 }
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/files/{code}:
+    parameters:
+      - $ref: "#/components/parameters/Code"
+    get:
+      summary: 读取原始媒体字节
+      parameters:
+        - name: download
+          in: query
+          schema: { type: string, enum: ["1"] }
+      responses:
+        "200":
+          description: 媒体文件字节流
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/export:
+    get:
+      summary: 按当前筛选条件导出全部命中记录为 UTF-8 BOM CSV（防公式注入）
+      parameters:
+        - $ref: "#/components/parameters/Source"
+        - $ref: "#/components/parameters/Category"
+        - $ref: "#/components/parameters/Carrier"
+        - $ref: "#/components/parameters/Province"
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Start"
+        - $ref: "#/components/parameters/End"
+      responses:
+        "200":
+          description: CSV 文件
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        "400":
+          $ref: "#/components/responses/Error"
+  /api/audit:
+    get:
+      summary: 返回最近 100 条操作审计记录
+      responses:
+        "200":
+          description: 审计记录
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AuditEntry" }
+  /api/expire:
+    post:
+      summary: 手动触发过期记录清理（要求 confirm=true）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm: { type: boolean, const: true }
+              required: [confirm]
+      responses:
+        "200":
+          description: 清理结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  expired: { type: integer }
+        "400":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    Code:
+      name: code
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[0-9]{36}$" }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100000000, default: 1 }
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+    Source:
+      name: source
+      in: query
+      schema: { type: string }
+    Category:
+      name: category
+      in: query
+      schema: { type: string, enum: ["1", "2", "3", "4", "5"] }
+    Carrier:
+      name: carrier
+      in: query
+      schema: { type: string, enum: ["0", "1", "2", "3", "4"] }
+    Province:
+      name: province
+      in: query
+      schema: { type: string }
+    Q:
+      name: q
+      in: query
+      description: 关键词（最长 100 字），匹配编码/地名/描述/子类/指标/来源
+      schema: { type: string, maxLength: 100 }
+    Start:
+      name: start
+      in: query
+      schema: { type: string, format: date }
+    End:
+      name: end
+      in: query
+      schema: { type: string, format: date }
+    Map:
+      name: map
+      in: query
+      description: 传 1 时附带地图点位分组 points
+      schema: { type: string, enum: ["1"] }
+  responses:
+    Error:
+      description: 请求错误；导入失败时附带批次定位与修复建议
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              batch_id: { type: string }
+              error_code: { type: string }
+              suggestion: { type: string }
+              report_url: { type: string }
+    Inserted:
+      description: 写入成功
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              inserted: { type: integer, minimum: 1 }
+    ImportProcessed:
+      description: 导入请求已处理（成功 / 部分成功 / 全部失败均会生成批次报告）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ImportResult" }
+  schemas:
+    Config:
+      type: object
+      properties:
+        groups: { type: object, additionalProperties: { type: string } }
+        sources: { type: object, additionalProperties: { type: string } }
+        carriers: { type: object, additionalProperties: { type: string } }
+        categories: { type: object, additionalProperties: { type: string } }
+        types: { type: object, additionalProperties: { type: array, items: { type: string } } }
+        metrics: { type: object, additionalProperties: { type: array, items: { type: string } } }
+        days: { type: integer }
+        demo: { type: boolean }
+    Region:
+      type: object
+      properties:
+        code: { type: string, pattern: "^[0-9]{12}$" }
+        province: { type: string }
+        location: { type: string }
+    CodecIssue:
+      type: object
+      properties:
+        error_code: { type: string, examples: ["E102"] }
+        field: { type: string }
+        message: { type: string }
+        suggestion: { type: string }
+    CodecValidation:
+      type: object
+      properties:
+        id: { type: string }
+        valid: { type: boolean }
+        errors:
+          type: array
+          items: { $ref: "#/components/schemas/CodecIssue" }
+        decoded: { $ref: "#/components/schemas/DecodedCode" }
+    ImportErrorItem:
+      type: object
+      properties:
+        line: { type: [integer, "null"], description: 表格行号（表头为第 1 行）或文件序号 }
+        target: { type: [string, "null"], description: 编码或文件名 }
+        error_code: { type: string }
+        field: { type: string }
+        message: { type: string }
+        suggestion: { type: string }
+        raw_value: { type: [string, "null"] }
+    ImportResult:
+      type: object
+      properties:
+        inserted: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        batch_id: { type: string }
+        status: { type: string, enum: [success, partial, failed] }
+        total: { type: integer }
+        report_url: { type: string }
+        errors:
+          type: array
+          items: { $ref: "#/components/schemas/ImportErrorItem" }
+    ImportBatchSummary:
+      type: object
+      properties:
+        batch_id: { type: string }
+        source: { type: string }
+        filename: { type: [string, "null"] }
+        mode: { type: string }
+        strategy: { type: string, enum: [abort, continue] }
+        status: { type: string, enum: [success, partial, failed] }
+        total: { type: integer }
+        succeeded: { type: integer }
+        failed: { type: integer }
+        created_at: { type: integer }
+    ImportBatch:
+      allOf:
+        - { $ref: "#/components/schemas/ImportBatchSummary" }
+        - type: object
+          properties:
+            errors:
+              type: array
+              items: { $ref: "#/components/schemas/ImportErrorItem" }
+    CodecRequest:
+      type: object
+      description: 传入 id 直接解码；否则按 7 段定宽数字字符串编码后解码
+      properties:
+        id: { type: string, pattern: "^[0-9]{36}$" }
+        region: { type: string, pattern: "^[0-9]{12}$" }
+        time: { type: string, pattern: "^[0-9]{14}$" }
+        source: { type: string, pattern: "^[0-9]{3}$" }
+        carrier: { type: string, pattern: "^[0-9]$" }
+        category: { type: string, pattern: "^[0-9]$" }
+        subtype: { type: string, pattern: "^[0-9]{2}$" }
+        metric: { type: string, pattern: "^[0-9]{3}$" }
+    DecodedCode:
+      type: object
+      properties:
+        id: { type: string }
+        region: { type: string }
+        province: { type: string }
+        location: { type: string }
+        occurred: { type: string }
+        source: { type: string }
+        source_group: { type: string }
+        origin: { type: string }
+        carrier: { type: string }
+        form: { type: string }
+        category: { type: string }
+        kind: { type: string }
+        subtype: { type: string }
+        metric: { type: string }
+    Geo:
+      type: object
+      additionalProperties: false
+      properties:
+        lon: { type: number, minimum: -180, maximum: 180 }
+        lat: { type: number, minimum: -85, maximum: 85 }
+        radii:
+          type: array
+          maxItems: 3
+          items: { type: number, exclusiveMinimum: 0, maximum: 1000 }
+      required: [lon, lat]
+    NewReport:
+      type: object
+      properties:
+        id: { type: string, pattern: "^[0-9]{36}$" }
+        desc: { type: string, maxLength: 2000, default: "" }
+        geo:
+          oneOf:
+            - { $ref: "#/components/schemas/Geo" }
+            - { type: "null" }
+      required: [id]
+    UpdateReport:
+      type: object
+      properties:
+        desc: { type: string, maxLength: 2000 }
+        geo:
+          oneOf:
+            - { $ref: "#/components/schemas/Geo" }
+            - { type: "null" }
+      description: desc 与 geo 至少提交一个
+    GeoView:
+      allOf:
+        - { $ref: "#/components/schemas/Geo" }
+        - type: object
+          properties:
+            simulated: { type: boolean }
+    ReportItem:
+      type: object
+      properties:
+        id: { type: string }
+        region: { type: string }
+        province: { type: string }
+        location: { type: string }
+        occurred: { type: string }
+        source: { type: string }
+        source_group: { type: string }
+        origin: { type: string }
+        carrier: { type: string }
+        form: { type: string }
+        category: { type: string }
+        kind: { type: string }
+        subtype: { type: string }
+        metric: { type: string }
+        desc: { type: string }
+        received: { type: integer }
+        ext: { type: [string, "null"] }
+        mime: { type: [string, "null"] }
+    ReportDetail:
+      allOf:
+        - { $ref: "#/components/schemas/ReportItem" }
+        - type: object
+          properties:
+            geo:
+              oneOf:
+                - { $ref: "#/components/schemas/GeoView" }
+                - { type: "null" }
+    ReportSearch:
+      type: object
+      properties:
+        summary:
+          type: object
+          properties:
+            total: { type: integer }
+            events: { type: integer }
+            provinces: { type: integer }
+            files: { type: integer }
+        kinds:
+          type: array
+          items: { $ref: "#/components/schemas/GroupCount" }
+        areas:
+          type: array
+          items: { $ref: "#/components/schemas/GroupCount" }
+        days:
+          type: array
+          items: { $ref: "#/components/schemas/GroupCount" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ReportItem" }
+        page: { type: integer }
+        size: { type: integer }
+        points:
+          type: array
+          description: 仅 map=1 时返回
+          items:
+            type: object
+            additionalProperties: true
+    GroupCount:
+      type: object
+      properties:
+        label: { type: string }
+        n: { type: integer }
+    AuditEntry:
+      type: object
+      properties:
+        seq: { type: integer }
+        action: { type: string }
+        target: { type: [string, "null"] }
+        amount: { type: integer }
+        stamp: { type: integer }
