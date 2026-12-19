@@ -1,0 +1,14 @@
+**
+!requirements.txt
+!mshd/
+!mshd/*.py
+!libs/*/src/**/*.py
+!services/*/src/**/*.py
+!services/*/migrations/*.sql
+!gateways/*/src/**/*.py
+!web/
+!web/**
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.db*
