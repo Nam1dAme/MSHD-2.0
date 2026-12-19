@@ -23,6 +23,7 @@ from ingestion_service.batch_report.report_builder import (
     save_batch,
 )
 from ingestion_service.connectors.file_upload import collect_uploads
+from mshd_shared.database import write_tx
 
 _LINE_RE = re.compile(r"^第 (\d+) 条（行）(.*)$", re.S)
 
@@ -100,7 +101,19 @@ def ingest_upload(
 
     if not partial:
         try:
-            inserted = insert(db, items)
+            with write_tx(db):
+                inserted = insert(db, items)
+                summary = save_batch(
+                    db,
+                    batch_id=batch_id,
+                    source="upload",
+                    filename=filename,
+                    mode=mode,
+                    strategy=strategy,
+                    total=len(items),
+                    succeeded=inserted,
+                    failed=0,
+                )
         except ValueError as exc:
             match = _LINE_RE.match(str(exc))
             line = int(match.group(1)) if match else None
@@ -131,17 +144,6 @@ def ingest_upload(
             )
             _attach_report(exc, batch_id, info)
             raise
-        summary = save_batch(
-            db,
-            batch_id=batch_id,
-            source="upload",
-            filename=filename,
-            mode=mode,
-            strategy=strategy,
-            total=len(items),
-            succeeded=inserted,
-            failed=0,
-        )
         return {
             "inserted": inserted,
             "failed": 0,
@@ -152,23 +154,24 @@ def ingest_upload(
 
     raw_errors = list(parse_errors)
     succeeded = 0
-    if items:
-        succeeded, row_errors = insert_partial(db, items)
-        raw_errors.extend(row_errors)
-    total = len(items) + len(parse_errors)
-    failed = len(raw_errors)
-    summary = save_batch(
-        db,
-        batch_id=batch_id,
-        source="upload",
-        filename=filename,
-        mode=mode,
-        strategy=strategy,
-        total=total,
-        succeeded=succeeded,
-        failed=failed,
-        errors=raw_errors,
-    )
+    with write_tx(db):
+        if items:
+            succeeded, row_errors = insert_partial(db, items)
+            raw_errors.extend(row_errors)
+        total = len(items) + len(parse_errors)
+        failed = len(raw_errors)
+        summary = save_batch(
+            db,
+            batch_id=batch_id,
+            source="upload",
+            filename=filename,
+            mode=mode,
+            strategy=strategy,
+            total=total,
+            succeeded=succeeded,
+            failed=failed,
+            errors=raw_errors,
+        )
     batch = get_batch(db, batch_id) or {"errors": []}
     return {
         "inserted": succeeded,

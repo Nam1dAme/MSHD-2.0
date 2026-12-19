@@ -554,6 +554,24 @@ class System(unittest.TestCase):
         failed = self.c.get(f"/api/import/batches/{bad.json['batch_id']}").json
         self.assertEqual((failed["status"], failed["filename"]), ("failed", "bad.csv"))
 
+    def test_batch_storage_failure_rolls_back_reports(self):
+        db = connect(self.path)
+        self.addCleanup(db.close)
+        db.execute(
+            "CREATE TRIGGER reject_batch BEFORE INSERT ON import_batch "
+            "BEGIN SELECT RAISE(ABORT, 'test batch write failed'); END"
+        )
+        for strategy in ("abort", "continue"):
+            with self.subTest(strategy=strategy):
+                data = io.BytesIO(f"id,description\n{SAMPLE},TEST_ONLY\n".encode())
+                response = self.c.post(
+                    "/api/import",
+                    data={"file": (data, "fixture.csv"), "mode": "sheet", "on_error": strategy},
+                )
+                self.assertEqual(response.status_code, 500)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM import_batch").fetchone()[0], 0)
+
     def test_23_partial_media_report(self):
         valid_files = sorted(SAMPLES.glob("632*"))
         bad_magic = (io.BytesIO(b"bad"), valid_files[0].name)

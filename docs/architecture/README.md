@@ -160,3 +160,9 @@ python -B -m mshd --demo         # 演示模式启动，浏览器访问 http://1
 | Flask / Waitress / defusedxml | BSD / ZPL / PSF | 已有依赖：网关、路由、WSGI 服务与 XML 安全解析 |
 
 调研过 [frictionlessdata/frictionless-py](https://github.com/frictionlessdata/frictionless-py)、[matthijsbrouwer/excel-validator](https://github.com/matthijsbrouwer/excel-validator) 等表格校验项目，但其 schema 体系与本项目“36 位编码 + 区划/灾种联动字典”强定制规则不匹配、依赖较重，未整体引入；仅复用了其“错误码 + 定位 + 修复建议 + 报告导出”的设计思路，由 `batch_report/` 轻量实现。全仓库沿用原型已有的 Flask/Waitress/SQLite/原生 ES Modules/Leaflet 技术栈，不重复造轮子。
+
+### Import transaction verification
+
+Batch metadata and disaster records commit together when a batch accepts records.
+A batch storage failure rolls back the accepted records in strict and partial modes.
+The acceptance suite injects a failure at the import_batch insert to verify both paths.

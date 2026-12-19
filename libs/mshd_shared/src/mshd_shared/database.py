@@ -21,11 +21,21 @@ class Conflict(ValueError):
 @contextlib.contextmanager
 def write_tx(db: sqlite3.Connection) -> Iterator[None]:
     """使用 BEGIN IMMEDIATE 获取写锁，避免并发升级写锁触发瞬时 SQLITE_BUSY。"""
+    if db.in_transaction:
+        db.execute("SAVEPOINT nested_write")
+        try:
+            yield
+        except BaseException:
+            db.execute("ROLLBACK TO SAVEPOINT nested_write")
+            raise
+        finally:
+            db.execute("RELEASE SAVEPOINT nested_write")
+        return
     db.execute("BEGIN IMMEDIATE")
     try:
         yield
         db.commit()
-    except Exception:
+    except BaseException:
         db.rollback()
         raise
 
