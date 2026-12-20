@@ -554,6 +554,79 @@ class System(unittest.TestCase):
         failed = self.c.get(f"/api/import/batches/{bad.json['batch_id']}").json
         self.assertEqual((failed["status"], failed["filename"]), ("failed", "bad.csv"))
 
+    def test_report_export_handles_rejected_text(self):
+        import openpyxl
+
+        source = b"id,desc\nbad\x01id,err\n-1+1,err\n=1+1,err\n"
+        response = self.c.post(
+            "/api/import",
+            data={"file": (io.BytesIO(source), "invalid.csv"), "on_error": "continue"},
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json["failed"], 3)
+        self.assertEqual(response.json["errors"][0]["raw_value"], "bad\x01id")
+        url = response.json["report_url"]
+        report = self.c.get(url)
+        self.assertEqual(report.status_code, 200)
+        rows = list(csv.DictReader(io.StringIO(report.data.decode("utf-8-sig"))))
+        self.assertEqual([r["target"] for r in rows], ["bad\x01id", "'-1+1", "'=1+1"])
+        xlsx = self.c.get(url + "?format=xlsx")
+        self.assertEqual(xlsx.status_code, 200)
+        book = openpyxl.load_workbook(io.BytesIO(xlsx.data))
+        self.addCleanup(book.close)
+        for column in ("C", "H"):
+            cells = book.active[column][1:]
+            self.assertEqual([c.value for c in cells], [r"bad\x01id", "'-1+1", "'=1+1"])
+            self.assertTrue(all(c.data_type == "s" for c in cells))
+
+    def test_strict_report_tracks_original_row(self):
+        # 行号含表头和空行，不能用它直接索引去空行后的记录列表。
+        for lines, line in [
+            (["bad,err", SAMPLE + ",ok"], 2),
+            ([SAMPLE + ",ok", "", "bad,err"], 4),
+        ]:
+            with self.subTest(line=line):
+                content = ("id,description\n" + "\n".join(lines)).encode()
+                response = self.c.post(
+                    "/api/import", data={"file": (io.BytesIO(content), "rows.csv")}
+                )
+                self.assertEqual(response.status_code, 400)
+                url = response.json["report_url"]
+                batch = self.c.get("/api/import/batches/" + response.json["batch_id"]).json
+                (error,) = batch["errors"]
+                self.assertEqual(
+                    (error["line"], error["target"], error["raw_value"], error["error_code"]),
+                    (line, "bad", "bad", "E101"),
+                )
+                report = self.c.get(url)
+                self.assertEqual(report.status_code, 200)
+                (row,) = csv.DictReader(io.StringIO(report.data.decode("utf-8-sig")))
+                self.assertEqual(
+                    (row["line"], row["target"], row["raw_value"], row["error_code"]),
+                    (str(line), "bad", "bad", "E101"),
+                )
+                self.assertEqual(self.c.get("/api/reports").json["summary"]["total"], 0)
+
+    def test_strict_media_failure_identifies_one_file(self):
+        first, second = sorted(SAMPLES.glob("632*"))[:2]
+        data = MultiDict(
+            [
+                ("mode", "media"),
+                ("file", (io.BytesIO(first.read_bytes()), first.name)),
+                ("file", (io.BytesIO(b"bad"), second.name)),
+            ]
+        )
+        response = self.c.post("/api/import", data=data)
+        self.assertEqual(response.status_code, 400)
+        batch = self.c.get("/api/import/batches/" + response.json["batch_id"]).json
+        (error,) = batch["errors"]
+        self.assertEqual(error["line"], 2)
+        self.assertEqual(
+            (error["target"], error["raw_value"], error["error_code"]),
+            (second.name, second.name, "E203"),
+        )
+        self.assertEqual(self.c.get("/api/reports").json["summary"]["total"], 0)
+
     def test_batch_storage_failure_rolls_back_reports(self):
         db = connect(self.path)
         self.addCleanup(db.close)
@@ -571,6 +644,42 @@ class System(unittest.TestCase):
                 self.assertEqual(response.status_code, 500)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 0)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM import_batch").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 0)
+
+        db.execute("DROP TRIGGER reject_batch")
+        retry = self.c.post(
+            "/api/import",
+            data={
+                "file": (
+                    io.BytesIO(f"id,description\n{SAMPLE},TEST_ONLY\n".encode()),
+                    "fixture.csv",
+                )
+            },
+        )
+        self.assertEqual(retry.status_code, 201)
+        self.assertEqual(retry.json["inserted"], 1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM import_batch").fetchone()[0], 1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM audit").fetchone()[0], 1)
+
+    def test_partial_media_preserves_original_position_after_rejection(self):
+        sample = sorted(SAMPLES.glob("632*"))[0]
+        data = MultiDict(
+            [
+                ("mode", "media"),
+                ("on_error", "continue"),
+                ("file", (io.BytesIO(b"bad"), sample.name)),
+                ("file", (io.BytesIO(sample.read_bytes()), sample.name)),
+                ("file", (io.BytesIO(sample.read_bytes()), sample.name)),
+            ]
+        )
+        response = self.c.post("/api/import", data=data)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json["inserted"], 1)
+        self.assertEqual(
+            [(e["line"], e["error_code"]) for e in response.json["errors"]],
+            [(1, "E203"), (3, "E109")],
+        )
 
     def test_23_partial_media_report(self):
         valid_files = sorted(SAMPLES.glob("632*"))

@@ -1,0 +1,325 @@
+/* 报送档案。发生时间按原文显示，入库时间使用浏览器本地时间。 */
+#modal[data-kind="record"] {
+  width: min(590px, 100%);
+  --gutter: 30px;
+}
+#modal .drawerName {
+  gap: 10px;
+}
+.drawerName h2 {
+  font-size: 16px;
+  font-weight: 610;
+  letter-spacing: 0.02em;
+}
+#recordMode {
+  font-size: 12px;
+  font-weight: 450;
+  color: #657381;
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+}
+#modal[data-kind="record"] > .heading {
+  padding: 14px var(--gutter);
+  background: white;
+}
+#modal[data-kind="record"] #close {
+  margin-right: -6px;
+}
+#modal[data-kind="record"] #content {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.recordLoading {
+  margin: 48px auto 0;
+  text-align: center;
+  color: var(--gray);
+}
+.recordSheet {
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  scrollbar-color: #d7dfe5 transparent;
+  flex: 1;
+  padding: 0 var(--gutter) 20px;
+  overflow-wrap: anywhere;
+}
+.recordHead {
+  padding: 27px var(--gutter) 22px;
+  margin-inline: calc(-1 * var(--gutter));
+  background:
+    linear-gradient(90deg, #f3f8fa 24%, #eff6fa55),
+    url("./contours.svg") right top / auto 132% no-repeat,
+    #e7f2f4;
+}
+.recordClass,
+.recordLine,
+.recordLabel,
+.recordFoot {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.recordClass {
+  font-size: 13px;
+  color: #235a7f;
+  font-weight: 535;
+  gap: 7px;
+}
+.recordHead h3 {
+  font-size: 26px;
+  font-weight: 640;
+  margin: 11px 0 13px;
+  line-height: 1.32;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.recordLine {
+  align-items: flex-start;
+  color: #435463;
+  font-size: 13px;
+}
+.recordLine + .recordLine {
+  margin-top: 6px;
+}
+.recordLine svg {
+  margin-top: 2px;
+  color: #587385;
+}
+.recordLine time {
+  color: #263b4d;
+}
+.recordSheet section {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.recordLabel {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.recordLabel button {
+  min-height: 26px;
+  font-size: 13px;
+}
+.recordSheet h4,
+#content .recordLabel label {
+  display: block;
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 610;
+}
+#content .statement textarea {
+  display: block;
+  min-height: 42px;
+  max-height: 12em;
+  width: 100%;
+  padding: 6px 10px;
+  resize: none;
+  font-size: 15px;
+  line-height: 1.65;
+  border: 1px solid transparent;
+  border-left: 2px solid #9cb8ce;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: #f6f8fa;
+  transition:
+    background 0.16s,
+    border-color 0.16s,
+    box-shadow 0.16s;
+}
+#content .statement textarea.shortValue:not(:placeholder-shown) {
+  font-size: 22px;
+  line-height: 1.38;
+  letter-spacing: -0.02em;
+  font-weight: 560;
+}
+#content .statement textarea:focus {
+  color: var(--ink);
+  border-color: var(--blue);
+  border-radius: var(--radius-sm);
+  background: white;
+}
+.recordSource dl {
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 10px 14px;
+  margin: 14px 0 16px;
+  font-size: 13px;
+}
+.recordSource dd {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.recordSource dd svg {
+  align-self: center;
+  color: var(--gray);
+}
+.recordSource dd small {
+  font-size: 12px;
+  margin-left: 4px;
+}
+#content .recordSheet .codePanel {
+  margin: 0;
+  background: #f4f7f9;
+  border-radius: var(--radius);
+}
+#content .recordSheet .codePanel code {
+  display: grid;
+  grid-template-columns: max-content max-content repeat(3, max-content);
+  justify-content: space-between;
+}
+#content .recordSheet .codePanel code span {
+  color: #214b69;
+  letter-spacing: 0.01em;
+}
+#content .recordSheet .codePanel code span:after {
+  font-family: var(--font);
+}
+.recordSheet #geoEditor {
+  border: 0;
+  margin: 6px 0 0;
+}
+.recordSheet #geoEditor summary {
+  font-size: 14px;
+  font-weight: 605;
+  color: var(--ink);
+}
+.recordSheet #geoEditor summary:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid var(--gray);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.14s;
+  order: 1;
+}
+.recordSheet #geoEditor[open] summary:before {
+  transform: rotate(45deg);
+}
+#content .recordSheet #geoEditor p {
+  font-size: 12px;
+  margin: 0 0 12px;
+}
+#content .recordSheet #geoEditor label {
+  margin: 0 0 9px;
+  font-size: 12px;
+  gap: 4px;
+}
+#content .recordSheet #geoEditor input {
+  font-size: 13px;
+}
+.recordFoot {
+  border-top: 1px solid var(--line);
+  padding: 14px var(--gutter) max(14px, env(safe-area-inset-bottom));
+  flex: none;
+  background: white;
+}
+#content .recordFoot #del {
+  margin: 0 auto 0 0;
+  color: #a74134;
+  height: 36px;
+  font-size: 13px;
+}
+#content .recordFoot #del:hover {
+  color: #811e10;
+}
+#recordState {
+  font-size: 12px;
+  color: var(--gray);
+}
+#content .recordFoot #save {
+  min-width: 94px;
+  font-size: 14px;
+}
+#content .recordFoot #save:disabled {
+  background: #edf1f5;
+  color: #607180;
+  border-color: transparent !important;
+  opacity: 1;
+  box-shadow: none;
+}
+.assetBody {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  min-height: 65px;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--gray);
+  background: #f5f7f8;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+#content .assetBody :is(img, video, audio) {
+  margin: 0;
+  max-height: 260px;
+  object-fit: contain;
+}
+#content .assetBody audio {
+  width: 100%;
+}
+#content .assetBody video {
+  width: 100%;
+  background: #14202b;
+}
+@media (max-width: 540px) {
+  #modal[data-kind="record"] {
+    --gutter: 19px;
+  }
+  #content .recordSheet .codePanel code {
+    grid-template-columns: auto auto 1fr;
+    justify-content: start;
+  }
+  .recordSource dl {
+    grid-template-columns: 66px minmax(0, 1fr);
+    column-gap: 9px;
+  }
+  .recordSource dd small {
+    margin-left: 0;
+  }
+  .recordHead h3 {
+    font-size: 23px;
+  }
+  .recordHead {
+    padding-block: 20px;
+  }
+  .recordSheet section {
+    padding-block: 15px;
+  }
+  #content .recordFoot #save {
+    min-width: 0;
+  }
+  .recordFoot {
+    gap: 6px;
+  }
+}
+@media (max-width: 365px) {
+  #modal[data-kind="record"] {
+    --gutter: 14px;
+  }
+  #content .recordSheet .codePanel code span {
+    font-size: 12px;
+  }
+  #recordState {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recordSheet {
+    animation: sheet-read 0.18s var(--ease);
+  }
+  @keyframes sheet-read {
+    from {
+      opacity: 0.45;
+      transform: translateY(4px);
+    }
+  }
+  .assetBody :is(img, video, audio) {
+    animation: sheet-read 0.22s var(--ease);
+  }
+}

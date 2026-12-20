@@ -9,8 +9,11 @@ from threading import Thread
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-from mshd import app, seed
-from waitress import create_server
+from mshd import app, seed  # noqa: E402
+
+# mshd 会先装载离线发布包中的 lib/vendor。
+# isort: split
+from waitress import create_server  # noqa: E402
 
 
 def main():
@@ -31,6 +34,8 @@ def main():
                 env["DEMO_URL" if demo else "EMPTY_URL"] = "http://127.0.0.1:" + str(
                     srv.effective_port
                 )
+            subprocess.run(["node", "tests/atlas_workspace.cjs"], cwd=root, env=env, check=True)
+            subprocess.run(["node", "tests/dossier_ui.cjs"], cwd=root, env=env, check=True)
             subprocess.run(["node", "tests/map_ui.cjs"], cwd=root, env=env, check=True)
         finally:
             for srv, t in servers:

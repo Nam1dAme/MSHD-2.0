@@ -3,52 +3,85 @@
  */
 
 import { api, download, toast, withLock } from "./api.js";
-import { $, EXAMPLE_CODE, esc, on, opts, state } from "./state.js";
+import { $, EXAMPLE_CODE, esc, icon, on, opts, state } from "./state.js";
+import { codePanel, releaseMedia, renderRecord } from "./dossier.js";
 
-let objectURL = null;
-let detailSeq = 0;
+let closing;
 
-/** 预览结束后暂停音视频并释放对象地址，避免关闭弹窗后后台继续播放。 */
-export function release() {
-  $("content")
-    .querySelectorAll("audio, video")
-    .forEach((media) => {
-      media.pause();
-      media.removeAttribute("src");
-      media.load();
-    });
-  if (objectURL) URL.revokeObjectURL(objectURL);
-  objectURL = null;
-}
-
-export function openBox(title, html) {
-  release();
+export function openBox(title, html, kind = "") {
+  const dialog = $("modal");
+  closing?.cancel();
+  closing = null;
+  releaseMedia();
+  dialog.dataset.kind = kind;
+  $("recordMode").hidden = kind !== "record" || !state.cfg.demo;
   $("title").textContent = title;
   $("content").innerHTML = html;
   $("toast").hidden = true;
-  $("modal").showModal();
+  if (!dialog.open) dialog.showModal();
   $("content").scrollTop = 0;
 }
 
-export function closeBox() {
-  $("modal").close();
-  release();
+export async function closeBox() {
+  const dialog = $("modal");
+  if (!dialog.open || closing) return;
+  if (dialog.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const exit = dialog.animate([{ transform: "translateX(24px)", opacity: 0 }], {
+      duration: 135,
+      easing: "ease-in",
+      fill: "forwards",
+    });
+    closing = exit;
+    try {
+      await exit.finished;
+    } catch {
+      // 等待期间切到了另一个抽屉，旧动画不能关闭新内容。
+      return;
+    } finally {
+      if (closing === exit) closing = null;
+      exit.cancel();
+    }
+  }
+  dialog.close();
+  releaseMedia();
   $("content").replaceChildren();
 }
 
 export function bindModalClose() {
   on("close", closeBox);
+  $("modal").oncancel = (e) => {
+    e.preventDefault();
+    closeBox();
+  };
+  $("content").addEventListener("click", async (event) => {
+    const copy = event.target.closest("[data-copy-code]");
+    if (!copy) return;
+    const code = copy.closest(".codePanel").querySelector("code");
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      copy.innerHTML = icon("check", 15) + "已复制";
+      setTimeout(() => {
+        copy.innerHTML = icon("copy", 15) + "复制";
+      }, 1800);
+    } catch {
+      // 未启用 HTTPS 的局域网浏览器可能不提供 clipboard。
+      const selection = window.getSelection();
+      selection.selectAllChildren(code);
+      toast("已选中 36 位编码，请手动复制");
+    }
+  });
   $("modal").onclose = () => {
-    release();
+    if ($("modal").open) return;
+    releaseMedia();
     $("content").replaceChildren();
   };
 }
 
 function info(r) {
   return (
+    codePanel(r) +
     "<dl>" +
     [
-      ["一体化编码", `<code>${esc(r.id)}</code>`],
       ["地理位置", esc(r.location)],
       ["发生时间", esc(r.occurred)],
       ["报送来源", `${esc(r.source_group)} · ${esc(r.origin)}`],
@@ -89,81 +122,237 @@ function locationInput() {
 }
 
 export async function openDetail(id, { onReload }) {
-  const seq = ++detailSeq;
-  const r = await api("reports/" + id);
-  if (seq !== detailSeq) return;
-  openBox(
-    "灾情详情",
-    info(r) +
-      '<div id="preview"></div><label>指标数据<textarea maxlength="2000" id="desc">' +
-      esc(r.desc) +
-      "</textarea></label>" +
-      geoForm(r.geo) +
-      '<div class="row"><button id="save" class="primary">保存修改</button><button class="danger" id="del">删除记录</button></div>',
-  );
-  on(
-    "save",
-    withLock($("save"), async () => {
-      await api("reports/" + id, "PATCH", { desc: $("desc").value, ...locationInput() });
-      closeBox();
-      await onReload();
-      toast("已保存");
-    }),
-  );
-  on(
-    "del",
-    withLock($("del"), async () => {
-      if (confirm("确认永久删除该记录及附件？")) {
-        await api("reports/" + id, "DELETE");
-        closeBox();
-        await onReload();
-        toast("已删除");
-      }
-    }),
-  );
-  if (r.ext) {
-    const preview = $("preview");
-    const blob = await api("files/" + id, "GET", null, true);
-    if (seq !== detailSeq || !preview.isConnected || !$("modal").open) return;
-    objectURL = URL.createObjectURL(blob);
-    const tag = ["", "img", "audio", "video"][r.carrier];
-    if (tag) {
-      const el = document.createElement(tag);
-      el.controls = true;
-      el.alt = "灾情附件";
-      el.src = objectURL;
-      preview.append(el);
-    }
-    preview.insertAdjacentHTML(
-      "beforeend",
-      `<button id="download" class="link">下载附件 · ${esc(r.ext.toUpperCase())}</button>`,
-    );
-    on("download", () => download(objectURL, id + "." + r.ext));
+  openBox("报送档案", '<div class="recordLoading" role="status">正在读取资料…</div>', "record");
+  const marker = $("content").firstElementChild;
+  try {
+    const r = await api("reports/" + id);
+    if (!marker.isConnected || closing) return;
+    renderRecord($("content"), r, { geoForm, locationInput, closeBox, onReload, toast });
+  } catch (error) {
+    if (!marker.isConnected || closing) return;
+    marker.innerHTML = `<p>${esc(error.message)}</p><button class="btn">重新读取</button>`;
+    marker.querySelector("button").onclick = () => openDetail(id, { onReload });
   }
+}
+
+const batchLabels = { success: "已完成", partial: "部分成功", failed: "未导入" };
+
+function reportTools() {
+  return `<div class="batch-tools">
+    <button data-format="csv">${icon("export", 15)} CSV</button>
+    <button data-format="xlsx">${icon("export", 15)} Excel</button>
+    <span role="status"></span>
+  </div>`;
+}
+
+/** 下载永远走单独的 GET，下载失败不影响批次状态，也不重新提交文件。 */
+function bindReports(root, id) {
+  const note = root.querySelector(".batch-tools [role=status]");
+  const buttons = root.querySelectorAll("[data-format]");
+  for (const button of buttons) {
+    button.onclick = async () => {
+      const format = button.dataset.format;
+      const label = format === "csv" ? "CSV" : "Excel";
+      buttons.forEach((b) => (b.disabled = true));
+      note.textContent = "正在获取报告…";
+      try {
+        const path = "import/batches/" + encodeURIComponent(id) + "/report?format=" + format;
+        const url = URL.createObjectURL(await api(path, "GET", null, true));
+        download(url, "MSHD-import-errors-" + id + "." + format);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        button.innerHTML = icon("export", 15) + label;
+        note.textContent = label + " 已请求下载";
+      } catch (err) {
+        note.textContent = err.message;
+        button.textContent = "重试 " + label;
+      } finally {
+        buttons.forEach((b) => (b.disabled = false));
+      }
+    };
+  }
+}
+
+function showReceipt(result) {
+  $("importReceipt")?.remove();
+  const box = document.createElement("section");
+  box.id = "importReceipt";
+  box.setAttribute("aria-label", "导入结果");
+  const message = result.error
+    ? "整批未写入"
+    : `已导入 ${result.inserted} 条${result.failed ? "，失败 " + result.failed + " 条" : ""}`;
+  box.innerHTML = `<button class="receipt-close" aria-label="关闭导入结果">${icon("close")}</button>
+    <div role="status">
+      <strong>${esc(message)}</strong>
+      <div class="batch-id">${esc(result.batch_id)}</div>
+      ${
+        result.error
+          ? `<p>${esc(result.error)} · ${esc(result.error_code)}</p>
+        <small>${esc(result.suggestion)}</small>`
+          : ""
+      }
+    </div>
+    <div class="receipt-actions"><button class="receipt-more">查看批次 ${icon("right", 14)}</button>
+      ${result.failed || result.error ? reportTools() : ""}
+    </div>`;
+  box.querySelector(".receipt-close").onclick = () => box.remove();
+  box.querySelector(".receipt-more").onclick = () => openBatch(result.batch_id);
+  document.body.append(box);
+  if (result.failed || result.error) {
+    bindReports(box, result.batch_id);
+    // 保留遇错继续的自动下载。失败时结果和重试按钮留在页面上。
+    if (result.failed) box.querySelector("[data-format=csv]").click();
+  } else {
+    setTimeout(() => box.remove(), 6500);
+  }
+}
+
+function batchRow(batch) {
+  const stamp = new Date(batch.created_at * 1000).toLocaleString("zh-CN", { hour12: false });
+  const count =
+    batch.status === "failed"
+      ? "已写入 0 条"
+      : `已写入 ${batch.succeeded} 条${batch.failed ? " · 失败 " + batch.failed + " 条" : ""}`;
+  return `<button class="batch-row" data-batch="${esc(batch.batch_id)}">
+    <span class="batch-title">${icon(batch.mode === "media" ? "image" : "file", 16)}
+      <span>${esc(batch.filename || batch.batch_id)}</span>
+    </span>
+    <span class="batch-state ${esc(batch.status)}">${esc(batchLabels[batch.status])}</span>
+    <small>${esc(stamp)}</small><small>${esc(count)}</small>
+  </button>`;
+}
+
+async function batchPanel(path, render, retry) {
+  $("importReceipt")?.remove();
+  openBox("导入批次", '<section id="batchPanel"><p role="status">正在读取…</p></section>');
+  const panel = $("batchPanel");
+  try {
+    const data = await api("import/batches" + path);
+    if (panel.isConnected) render(panel, data);
+  } catch (err) {
+    if (!panel.isConnected) return;
+    panel.innerHTML = `<p role="alert">${esc(err.message)}</p><button>重新读取</button>`;
+    panel.querySelector("button").onclick = retry;
+  }
+}
+
+export function openBatches() {
+  return batchPanel(
+    "?limit=50",
+    (panel, rows) => {
+      if (!rows.length) {
+        panel.innerHTML = `<div class="batch-empty">${icon("file", 30)}<h3>暂无导入批次</h3>
+        <p>导入表格或上传附件后，可在这里查看结果和下载错误报告。</p></div>`;
+        return;
+      }
+      panel.innerHTML = `<div class="batch-heading">最近 ${rows.length} 次文件导入
+        <button class="link" id="reloadBatches">${icon("refresh", 14)} 刷新</button>
+      </div>${rows.map(batchRow).join("")}`;
+      on("reloadBatches", openBatches);
+      panel.querySelectorAll("[data-batch]").forEach((b) => {
+        b.onclick = () => openBatch(b.dataset.batch);
+      });
+    },
+    openBatches,
+  );
+}
+
+function errorRow(error, mode) {
+  const where = error.line ? `第 ${error.line} ${mode === "media" ? "个文件" : "行"}` : "文件";
+  return `<li>
+    <span class="batch-code">${esc(where)} · ${esc(error.error_code)} · ${esc(error.field)}</span>
+    <strong>${esc(error.message)}</strong>
+    ${error.target ? `<code>${esc(error.target)}</code>` : ""}
+    <small>${esc(error.suggestion)}</small>
+  </li>`;
+}
+
+function openBatch(id) {
+  return batchPanel(
+    "/" + encodeURIComponent(id),
+    (panel, batch) => {
+      const strict = batch.strategy === "abort";
+      const rolledBack = strict && batch.status === "failed";
+      panel.innerHTML = `<div class="batch-heading">
+        <button class="link" id="backBatches">${icon("prev", 14)} 批次列表</button>
+        <span class="batch-state ${esc(batch.status)}">${esc(batchLabels[batch.status])}</span>
+      </div>
+      <h3>${esc(batch.filename || "文件导入")}</h3>
+      <div class="batch-id">${esc(id)}</div>
+      <p>${new Date(batch.created_at * 1000).toLocaleString("zh-CN", { hour12: false })}
+        · ${strict ? "有错整批回滚" : "遇错继续"}</p>
+      <strong>${
+        rolledBack
+          ? "整批未写入，仅报告首个错误"
+          : `已导入 ${batch.succeeded} 条，失败 ${batch.failed} 条`
+      }</strong>
+      ${
+        batch.errors.length
+          ? `${reportTools()}<ol id="batchErrors"></ol>
+        <button class="link" id="moreErrors">显示更多错误</button>`
+          : ""
+      }`;
+      on("backBatches", openBatches);
+      if (!batch.errors.length) return;
+      bindReports(panel, id);
+      let offset = 0;
+      function more() {
+        const rows = batch.errors.slice(offset, offset + 20);
+        $("batchErrors").insertAdjacentHTML(
+          "beforeend",
+          rows.map((r) => errorRow(r, batch.mode)).join(""),
+        );
+        offset += rows.length;
+        $("moreErrors").hidden = offset >= batch.errors.length;
+      }
+      on("moreErrors", more);
+      more();
+    },
+    () => openBatch(id),
+  );
 }
 
 function tabs(mode) {
   const names = { text: "文字", sheet: "导入表格", media: "上传附件" };
   return (
-    '<div class="row">' +
-    Object.keys(names)
+    '<div class="import-tabs" role="group" aria-label="接入方式">' +
+    Object.entries(names)
       .map(
-        (k) => `<button data-tab="${k}" class="${mode === k ? "tint" : ""}">${names[k]}</button>`,
+        ([key, label]) =>
+          `<button data-tab="${key}" aria-pressed="${mode === key}">${label}</button>`,
       )
       .join("") +
     "</div>"
   );
 }
 
+function fileInput(mode) {
+  const media = mode === "media";
+  return `<label class="import-file">
+      ${icon("upload", 22)}
+      <strong id="selectedFile">${media ? "选择或拖入附件" : "选择或拖入表格"}</strong>
+      <small>${media ? "支持多选" : "CSV、XLS、XLSX"} · 单次最多 25 MiB</small>
+      <input required id="file" name="file" type="file" ${media ? "multiple" : 'accept=".csv,.xls,.xlsx"'}>
+    </label>
+    <p class="import-hint">${
+      media
+        ? "文件名为 36 位编码加扩展名。支持 PNG、JPG、GIF、MP3、WAV、MP4、WebM、PDF 和 BIN。"
+        : "首表前两列为 id 和 desc（或 description），编码列须设为文本。最多 1000 行，CSV 支持 UTF-8 和 GB18030。"
+    }</p>
+    <label class="import-policy">
+      <input type="checkbox" name="on_error" value="continue" checked>
+      遇错继续
+      <small>保留合法记录并自动下载错误报告。取消勾选后，任一条出错将整批回滚。</small>
+    </label>`;
+}
+
 export function openAdd(mode = "text", id = "", callbacks = {}) {
+  $("importReceipt")?.remove();
   const { onReset } = callbacks;
   const input =
     mode === "text"
       ? `<label>36 位一体化编码<input id="code" required maxlength="36" value="${esc(id)}" placeholder="输入载体码为 0 的编码"></label>
  <button type="button" id="check">预览解码</button> <button type="button" id="builder" class="link">按字段编码</button><div id="result"></div>`
-      : `<label>选择文件<input required id="file" name="file" type="file" ${mode === "media" ? "multiple" : 'accept=".csv,.xls,.xlsx"'}></label>
- <p>${mode === "media" ? "文件名为 36 位编码加扩展名。支持 PNG、JPG、GIF、MP3、WAV、MP4、WebM、PDF 和 BIN。" : "支持 UTF-8/GB18030 CSV、XLS 和 XLSX。首表前两列为 id 和 desc（或 description），编码列设为文本，最多 1000 行。"} 单次最多 25 MiB，选择“遇错继续”时合法记录照常入库并生成错误报告；否则任一行有误整批回滚。</p>
- <label style="margin-top:10px"><input type="checkbox" name="on_error" value="continue" style="width:auto;min-height:0" checked> 遇错继续（隔离错误行并下载错误报告）</label>`;
+      : fileInput(mode);
   openBox(
     "接入数据",
     tabs(mode) +
@@ -173,8 +362,19 @@ export function openAdd(mode = "text", id = "", callbacks = {}) {
         ? ""
         : '<label style="margin-top:14px">指标数据或说明<textarea name="desc" id="desc" maxlength="2000"></textarea></label>') +
       (mode === "text" ? geoForm() : "") +
-      '<div class="row"><button class="primary">确认接入</button></div></form>',
+      '<div class="row import-actions"><button type="button" id="batchLink" class="link">导入批次</button><button class="primary">确认接入</button></div></form>',
   );
+  on("batchLink", openBatches);
+  if (mode !== "text") {
+    const picker = $("file");
+    const label = $("selectedFile");
+    const placeholder = label.textContent;
+    picker.onchange = () => {
+      const files = picker.files;
+      label.textContent =
+        files.length > 1 ? "已选择 " + files.length + " 个文件" : files[0]?.name || placeholder;
+    };
+  }
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => (b.onclick = () => openAdd(b.dataset.tab, "", callbacks)));
@@ -201,25 +401,18 @@ export function openAdd(mode = "text", id = "", callbacks = {}) {
       } else {
         const data = new FormData(e.target);
         data.set("mode", mode);
-        response = await api("import", "POST", data);
+        try {
+          response = await api("import", "POST", data);
+        } catch (err) {
+          if (!err.details?.batch_id) throw err;
+          response = err.details;
+        }
       }
-      closeBox();
-      await onReset();
-      if (response.failed) {
-        const url = URL.createObjectURL(
-          await api(
-            "import/batches/" + response.batch_id + "/report?format=csv",
-            "GET",
-            null,
-            true,
-          ),
-        );
-        download(url, "MSHD-import-errors-" + response.batch_id + ".csv");
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
-        toast(`已接入 ${response.inserted} 条，${response.failed} 条失败，已下载错误报告`);
-      } else {
-        toast("已接入 " + response.inserted + " 条记录");
-      }
+      // 关闭本次操作的弹窗，不影响用户等待期间打开的其他面板。
+      if (submitBtn.isConnected) await closeBox();
+      if (response.batch_id) showReceipt(response);
+      else toast("已接入 " + response.inserted + " 条记录");
+      if (response.inserted) await onReset?.();
     } finally {
       if (submitBtn.isConnected) submitBtn.disabled = false;
     }
@@ -302,7 +495,7 @@ export async function openAudit({ onReload }) {
     withLock($("expire"), async () => {
       if (confirm("确认清理到期记录及附件？")) {
         const r = await api("expire", "POST", { confirm: true });
-        closeBox();
+        await closeBox();
         await onReload();
         toast("已清理 " + r.expired + " 条记录");
       }
@@ -313,6 +506,6 @@ export async function openAudit({ onReload }) {
 export function openHelp() {
   openBox(
     "使用说明",
-    `<p>左栏直接切换灾情类型。“全部灾情”保留其他条件，重置筛选可查看所有记录。</p><p>在灾情地图中点选位置，查看对应范围和最新报送。区县参考点只用于粗略定位。范围来自录入的半径，模拟数据仅供演示。</p><p>接入数据时可以上传表格和原件，也可在文字接入、详情中补录坐标。正式库与演示库分开保存，演练可使用 <code>python -m mshd --demo</code> 启动。</p><p>每 30 秒刷新。按入库时间保留 ${state.cfg.days} 天。</p><a href="/static/map-sources.txt" target="_blank">底图来源与使用说明</a>`,
+    `<p>在总览点击地区或地图标记打开区域档案，数字表示报送条数。按 / 搜索区划、编码或指标，点击日期柱筛选发生日。“全部灾情”保留其他条件，重置筛选可查看所有记录。</p><p>区域档案显示同一位置分组的最近记录；按区划查找会将关键词改为该 12 位区划码。区县参考点只用于粗略定位。范围来自录入的半径，模拟数据仅供演示。</p><p>接入数据时可以上传表格和原件，也可在文字接入、详情中补录坐标。正式库与演示库分开保存，演练可使用 <code>python -m mshd --demo</code> 启动。</p><p>每 30 秒刷新。按入库时间保留 ${state.cfg.days} 天。</p><a href="/static/map-sources.txt" target="_blank">底图来源与使用说明</a> · <a href="/static/terrain/sources.txt" target="_blank" rel="noopener">地形数据来源</a>`,
   );
 }

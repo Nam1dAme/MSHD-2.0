@@ -1,11 +1,12 @@
 MSHD 2.0 离线地图
+地形晕渲来自 Mapzen Terrain Tiles，使用 USGS 和 NOAA 高程数据。着色仅表示地势，完整来源、适用范围与重建方式见 /static/terrain/sources.txt。
 课程展示使用。报送坐标采用 WGS84。区县参考点来自 AreaCity 的 GCJ-02 数据，按区县级近似定位，存在坐标偏差，不能用于导航或确定震中。底图的简化线条仅供定位，不能据此判断辖区归属。模拟范围没有实测含义。
 区划来自 AreaCity-JsSpider-StatsGov 2025.251231.260403 三级区划中心及省市县简化边界，原始数据来源及版本说明见项目主页。
 https://github.com/xiangyuecn/AreaCity-JsSpider-StatsGov/releases/tag/2025.251231.260403
 道路、水系与湖泊来自 Natural Earth 1:10m，公共领域。
 https://www.naturalearthdata.com/downloads/10m-physical-vectors/
 https://www.naturalearthdata.com/downloads/10m-cultural-vectors/
-重建底图时在 tmp 放置解压后的 ok_geo.csv，以及 Natural Earth 对应的道路、河流和湖泊压缩文件，依次命名为 roads.zip、rivers_lake_centerlines.zip、lakes.zip。安装 pyshp 2.3.1 后执行 python -B tools/map_data.py。
+重建底图时在 tmp 放置解压后的 ok_geo.csv，以及 Natural Earth 对应的道路、河流和湖泊压缩文件，依次命名为 roads.zip、rivers_lake_centerlines.zip、lakes.zip。安装 pyshp 2.3.1 后执行 python -B scripts/map_data.py。
 交互地图使用 Leaflet 1.9.4，许可见 leaflet/LEAFLET_LICENSE。
 https://leafletjs.com/
 
