@@ -1,5 +1,7 @@
 # 02 总体架构与公共契约（增量重构）
 
+> **目录变更说明（v2.0 重构）**　本仓库已按根目录 `architecture_design.md` 重组为 `services/`（六大限界上下文服务包）、`gateways/`（内部/开放双网关）、`web/`（原 `static/`）、`libs/mshd_shared/` 与 `contracts/`，`mshd/` 仅保留兼容启动入口。下表“现有位置”中的旧路径与当前目录的逐项对应关系见 [`docs/architecture/README.md`](../architecture/README.md)；本文其余内容保留为 v1.2 团队基准记录。
+
 ## 现有基础及目标
 实际上传快照包含 `mshd/`、`static/`、`scripts/`、`tests/`、`docs/`、`evidence/`，不新建前后端工程。Flask同源提供静态页面和REST API，保持表现层、接口层、业务层及持久化层逻辑分离，不要求物理拆分服务。
 ```mermaid

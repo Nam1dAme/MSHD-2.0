@@ -2,6 +2,8 @@
 
 地震灾情数据编码管理与展示系统。每条灾情（文字、图片、音频、视频或其他文件）对应一个 36 位数字编码（`12 位区划 + 14 位时间 + 3 位来源 + 1 位载体 + 6 位灾情分类与指标`），系统负责解码入库、检索统计、地图展示与数据导出。
 
+代码已按 [`architecture_design.md`](architecture_design.md) 的六个业务域重组到 `services/` 下的独立服务包，`gateways/` 负责接入装配与请求治理，原有单进程启动方式（`python -m mshd`）与接口行为保持不变；目录映射与模块边界见 [`docs/architecture/README.md`](docs/architecture/README.md)。
+
 ## 团队开发入口 · v1.2
 
 **当前处于 M0 原型接管与设计阶段。** [v1.2 公共基准](docs/baseline/README.md)规定后续开发与验收要求，文档版本独立于软件版本。首次参与请先读 [START-HERE](docs/baseline/START-HERE.md)、[AGENTS.md](AGENTS.md) 和 [协作指南](CONTRIBUTING.md)。
@@ -13,8 +15,8 @@
 
 ## 原型已有功能
 
-- **编码与解码**：内置全国五级行政区划（`data/regions.db`），支持把 36 位编码还原为具体地名、时间、来源和灾情指标，也可以按字段反向生成编码。
-- **多种方式录入**：支持单条文字录入、Excel / CSV 表格批量导入，以及按 36 位编码命名的图片、音频、视频等附件上传。
+- **编码与解码**：内置全国五级行政区划（`data/regions.db`），支持把 36 位编码还原为具体地名、时间、来源和灾情指标，也可以按字段反向生成编码；`POST /api/codec/validate` 支持单条/批量校验并一次返回全部错误码与修复建议。
+- **多种方式录入**：支持单条文字录入、Excel / CSV 表格批量导入，以及按 36 位编码命名的图片、音频、视频等附件上传；上传支持 `on_error=continue` 部分成功（合法记录照常入库，错误行逐条隔离），并生成可查询、可下载（CSV/XLSX）的结构化错误报告（行号/文件名、错误码、原因、修复建议）。
 - **统计与地图展示**：按 5 大灾情类别筛选，提供趋势图、分类占比图、明细列表、附件预览，以及离线地图上的点位和影响半径展示。
 - **数据清理与导出**：按保存天数自动清理过期记录，保留操作记录，支持按筛选条件导出 CSV、数据库备份恢复及接口访问令牌。
 
@@ -50,19 +52,29 @@ python -B -m mshd          # 非演示库，启动即按保留天数清理旧记
 
 ```text
 MSHD-2.0/
-├── mshd/          # 后端代码（Flask + SQLite）
-│   ├── routes/    # 接口路由
-│   ├── codec.py   # 36 位编解码与字典
-│   ├── ingest.py  # 表格与附件解析、CSV 导出
-│   ├── store.py   # 数据库读写、查询与过期清理
-│   └── seed.py    # 演示数据
-├── static/        # 前端页面、样式、离线底图和 JS 模块（static/js/）
-├── scripts/       # 启动脚本、备份恢复、区划建库、打包和文档工具
-├── tests/         # 单元测试、性能测试和界面测试
-├── docs/          # baseline/ 为现行基准，其余为原型材料
-├── data/          # 区划库 regions.db（Git LFS）和运行期数据库
-└── samples/       # 测试用表格与多媒体样例
+├── architecture_design.md   # 纯业务驱动架构设计 v2.0（六大微服务 + 双网关 + CQRS/EDA）
+├── contracts/               # OpenAPI 接口契约（契约先行）
+├── services/                # 六大 DDD 限界上下文，按 architecture_design.md 划分模块目录
+│   ├── ingestion-service/           # 接入通道、载体解析、36 位编解码、批次编排
+│   ├── standard-geo-service/        # 编码规范字典、五级行政区划只读检索
+│   ├── disaster-lifecycle-service/  # 灾情聚合根写入、时效淘汰、审计记录
+│   ├── situation-analytics-service/ # 五类专题检索、统计分组、地图点位聚合
+│   ├── open-distribution-service/   # CSV 导出（export_worker）
+│   └── iam-audit-service/           # Bearer 访问令牌校验、全局审计日志
+├── gateways/                # 南北向网关（单进程部署时作为装配与请求治理层）
+│   ├── internal-gateway/    # 应用工厂、CSRF/令牌校验、路由装配、静态资源与异常处理
+│   └── open-gateway/        # 对外数据输出边界（/api/export）
+├── web/                     # 前端页面、样式、离线底图和 JS 模块（web/js/，浏览器路径仍为 /static/）
+├── libs/mshd_shared/        # 共享配置、SQLite 连接/事务/建表、时钟与查询列清单
+├── mshd/                    # 兼容启动入口（python -m mshd [--demo]）与演示数据
+├── scripts/                 # 启动脚本、备份恢复、区划建库、打包和文档工具
+├── tests/                   # 隔离验收测试、性能测试和界面测试
+├── docs/                    # architecture/ 为重构说明，baseline/ 为团队基准，其余为原型材料
+├── data/                    # 区划库 regions.db（Git LFS）和运行期数据库
+└── samples/                 # 测试用表格与多媒体样例
 ```
+
+目录与架构设计的逐项对应、依赖规则及扩展方式见 [`docs/architecture/README.md`](docs/architecture/README.md)。
 
 ## 常用环境变量
 

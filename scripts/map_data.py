@@ -1,4 +1,4 @@
-"""构建课堂离线底图。输入和许可见 static/map-sources.txt。运行时无需 pyshp。"""
+"""构建课堂离线底图。输入和许可见 web/map-sources.txt。运行时无需 pyshp。"""
 
 import csv
 import json
@@ -79,7 +79,7 @@ def main(source_dir=None):
                     line(key, shape.points[start:end], 0.009)
 
     print({k: len(v) for k, v in data.items()})
-    (ROOT / "static/atlas.json").write_text(
+    (ROOT / "web/atlas.json").write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf8"
     )
 
