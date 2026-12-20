@@ -1,4 +1,4 @@
-import { $, esc } from "/static/js/state.js";
+import { $, esc } from "./state.js";
 
 let map;
 let pins;

@@ -1,0 +1,37 @@
+震情台 · 离线地形底图
+
+本图用于课堂演示中的区域定位。颜色由高程分层及坡向晕渲计算，仅帮助观察地势。图中绿、褐、白等色不表示植被、土壤、冰雪或灾害级别。海色根据与图幅边缘连通的负高程区域近似绘制。高程栅格有局部异常值，无法用于确定震中、行政边界、淹没或受灾范围。禁止用于导航。
+
+数据与归属
+
+Terrain Tiles was accessed on 2026-12-19 from https://registry.opendata.aws/terrain-tiles.
+Mapzen, a Linux Foundation project. Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+Global ETOPO1 terrain data, U.S. National Oceanic and Atmospheric Administration.
+DOC/NOAA/NESDIS/NCEI > National Centers for Environmental Information, NESDIS, NOAA, U.S. Department of Commerce.
+The U.S. Government material incorporated here is not subject to copyright protection within the United States.
+
+原始资料为上述机构提供的公共领域高程数据。本项目下载 AWS 托管的 Mapzen Terrarium PNG，拼接后计算西北光源下的多尺度坡面明暗，按海拔设色，边缘淡出，压缩为 WebP。派生产品由本项目制作，原始资料提供方没有对本图进行审定或担保。底图为历史高程模型的渲染，不能作为实时卫星影像或灾情资料使用。道路、水系与地名资料另见上级目录 map-sources.txt。
+
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+https://github.com/tilezen/joerd/blob/master/docs/data-sources.md
+https://github.com/tilezen/joerd/blob/master/docs/formats.md
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png
+
+制图与校验
+
+投影为 EPSG:3857，北向上，XYZ 瓦片边长 256 像素。以下范围包含首尾瓦片。校验输入时，按 y 递增、同行 x 递增的顺序，连续读取原始 PNG 字节计算 SHA-256。
+
+relief.webp · 6656 × 5632
+Z7，X 88–113，Y 40–61。西 67.5°E，东 140.625°E，北 55.776573°N，南 5.615986°N。
+572 块输入  3d99fc8e561fb58b1c9e06186093f8c6547887469e50c22b5f92b5c0aa747273
+WebP 输出  434bd9265c81a363c1fd96c58f3ba1bb647aa6ce6f79252cc25775f60e4f7ba2
+
+detail.webp · 4608 × 3328
+Z9，X 390–407，Y 200–212。西 94.21875°E，东 106.875°E，北 36.597889°N，南 28.921631°N。
+234 块输入  6505b62df8e2d2c4e98c3cb462dfd9939ba1ca8933764abc1917ac00c3483d69
+WebP 输出  e48fd939e0967cde802d493940af5418ca8af9a2e86f38e14d39752343308887
+
+重建命令在仓库根目录执行。仅制图时需要 Python 及以下工具，页面离线读取成品。实测 Python 3.13.18。源瓦片变化、编解码器和算术平台差异可能影响哈希。使用已保存的瓦片缓存可复查输入版本。请将缓存留在仓库外。
+
+python -m pip install numpy==2.5.5 scipy==1.18.1 Pillow==13.0.0
+python -B scripts/terrain.py <缓存目录> --out <输出目录>

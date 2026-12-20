@@ -1,91 +1,115 @@
-/**
- * MSHD 2.0 前端主入口：视图切换、数据加载、事件绑定与定时刷新。
- */
-
 import { api, download, installErrorBanner, isAuthBlocked, toast } from "./api.js";
-import { plot, renderCharts } from "./charts.js";
+import { renderCharts } from "./charts.js";
+import { renderAnalytics } from "./analytics.js";
 import { createAtlas } from "./map.js";
 import {
   bindModalClose,
   openAdd,
   openAudit,
+  openBatches,
   openCodecTool,
   openDetail,
   openHelp,
 } from "./modals.js";
-import {
-  $,
-  COLS,
-  dismiss,
-  field,
-  form,
-  icon,
-  initIcons,
-  on,
-  opts,
-  small,
-  state,
-} from "./state.js";
+import { $, COLS, dismiss, field, form, initIcons, on, opts, small, state } from "./state.js";
 import { renderCategories, renderChips, renderTable } from "./table.js";
 
-const callbacks = {
-  onReload: () => load(),
-  onReset: () => reset(),
-};
-
+const callbacks = { onReload: () => load(), onReset: reset };
+const detail = (id) => openDetail(id, callbacks);
 const atlas = createAtlas({
-  onOpenDetail: (id) => openDetail(id, callbacks),
+  onOpenDetail: detail,
+  onRegion: () => changeView("map"),
+  onSearch: (region) => {
+    $("q").value = region;
+    changeView("data");
+    apply();
+  },
 });
+const isMap = () => ["home", "map"].includes(state.view);
+const docked = () => state.view === "data" && innerWidth >= 1200;
 
+let pendingLoad = false;
 function render(d) {
   state.last = d;
-  $("count").textContent = d.summary.total + " 条";
-  renderCharts(d);
+  const count = d.summary.total + " 条";
+  if ($("count").textContent !== count) $("count").textContent = count;
   renderChips();
-  renderTable(d, (nextPage) => load(nextPage));
-  if (state.view === "map") atlas.show(d.points, state.filter);
+  renderCharts(d);
+  if (state.view === "analysis") renderAnalytics(d, { filterBy, openDetail: detail });
+  if (!$("management").hidden) renderTable(d, (next) => load(next));
+  if (isMap()) atlas.show(d.points, state.filter);
 }
 
 function changeView(next) {
   dismiss();
   state.view = next;
   document.body.dataset.view = next;
-  $("workspace").className = next === "home" ? "dashboard" : "data";
-  $("records").className = next === "home" ? "card ledger" : "collection";
-  for (const k of ["summary", "charts", "export"]) $(k).hidden = next !== "home";
-  for (const k of ["grid", "pager", "toMap"]) $(k).hidden = next === "map";
-  $("heading").textContent = next === "map" ? "灾情地图" : "灾情明细";
-  $("geoView").hidden = next !== "map";
-  $("heading").previousElementSibling.innerHTML = icon(next === "map" ? "map" : "db");
-  $("options").hidden = next === "map";
+  document.body.classList.remove("collapsed");
+  $("rail").hidden = next === "analysis" && !small();
+  $("geoView").hidden = !isMap();
+  $("records").hidden = next === "map";
+  $("analysis").hidden = next !== "analysis";
+  $("management").hidden = next === "analysis";
+  $("heading").textContent =
+    { home: "报送明细", data: "灾情资料", analysis: "数据分析" }[next] || "";
+  $("toMap").hidden = next === "analysis";
   $("panel").hidden = next === "home";
-  $("side").hidden = next !== "data" || !state.panelOpen || innerWidth < 1200;
-  document
-    .querySelectorAll("button[data-view]")
-    .forEach((b) => b.classList.toggle("active", b.dataset.view === next));
+  $("options").hidden = next === "analysis" || next === "map" || innerWidth <= 740;
+  setPanel(!docked() || !state.panelOpen);
+  $(isMap() ? "mapQuery" : "tableQuery").append($("query"));
+  if (isMap()) $("query").append($("chips"));
+  else $("records").querySelector(".pageTop").after($("chips"));
+  $("new").hidden = state.cfg.role === "viewer" || next !== "map";
+  $("add").hidden = state.cfg.role === "viewer" || next === "map";
+  $("layerMenu").hidden = true;
+  $("layers").setAttribute("aria-expanded", "false");
+  for (const b of document.querySelectorAll("nav [data-view]")) {
+    if (b.dataset.view === next) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
   if (state.last) render(state.last);
+  document.querySelector(".railBody").scrollTop = 0;
   window.scrollTo(0, 0);
 }
 
-function showPanel(filters) {
-  $("side").hidden = filters ? false : !$("side").hidden;
-  if (state.view === "data" && innerWidth >= 1200) state.panelOpen = !$("side").hidden;
+let panelTrigger;
+function setPanel(hidden) {
+  $("side").hidden = hidden;
+  for (const id of ["panel", "showFilters"]) $(id).setAttribute("aria-expanded", String(!hidden));
+}
+
+function showPanel(filters = false) {
+  dismiss();
+  const opening = filters || $("side").hidden;
+  if (opening) panelTrigger = filters ? $("showFilters") : $("panel");
+  setPanel(!opening);
+  if (docked()) state.panelOpen = !$("side").hidden;
   if (filters) {
     $("filterPane").open = true;
     $("infoPane").open = false;
     $("filterPane").scrollIntoView({ block: "nearest" });
   }
+  $("mask").hidden = docked() || $("side").hidden;
+  if (opening && !docked()) $("hideSide").focus({ preventScroll: true });
+  if (!opening && panelTrigger?.offsetWidth) panelTrigger.focus({ preventScroll: true });
 }
 
 async function load(next = state.page, params = state.filter) {
-  const reqId = ++state.serial;
+  const req = ++state.serial;
+  pendingLoad = true;
+  // 快速响应不闪烁；较慢时保留原有结果并显示忙碌状态。
+  const busy = setTimeout(() => {
+    if (req === state.serial) $("refresh").setAttribute("aria-busy", "true");
+  }, 180);
   try {
     const d = await api(`reports?map=1&size=${state.size}&page=${next}&${params}`);
-    if (reqId !== state.serial) return;
+    if (req !== state.serial) return;
     if (!d.items.length && next > 1) return load(1, params);
+    const changed =
+      params !== state.filter || !state.last || JSON.stringify(d) !== JSON.stringify(state.last);
     state.page = next;
     state.filter = params;
-    if (!params) {
+    if (!params && changed) {
       const select = field("province");
       const prev = select.value;
       select.innerHTML = opts(
@@ -94,30 +118,36 @@ async function load(next = state.page, params = state.filter) {
       );
       select.value = prev;
     }
-    if (document.activeElement !== $("global")) {
-      $("global").value = new URLSearchParams(state.filter).get("q") || "";
-    }
-    render(d);
-    $("status").className = "";
+    if (changed) render(d);
     $("status").textContent = "服务在线";
     $("subtitle").textContent =
-      (state.cfg.demo ? "模拟数据　·　" : "") +
-      "更新于 " +
-      new Date().toLocaleTimeString("zh-CN", { hour12: false }) +
-      "　·　每 30 秒刷新";
+      "刷新于 " + new Date().toLocaleTimeString("zh-CN", { hour12: false }) + " · 每 30 秒刷新";
+    $("mode").classList.remove("off");
+    $("mode").textContent = state.cfg.demo ? "模拟数据" : "正式库";
+    $("mode").title = $("status").textContent + " · " + $("subtitle").textContent;
+    return true;
   } catch (e) {
-    if (reqId !== state.serial) return;
-    $("status").className = "off";
+    if (req !== state.serial) return;
     $("status").textContent = "刷新失败";
+    $("mode").classList.add("off");
+    $("mode").textContent = state.cfg.demo ? "模拟数据 · 刷新失败" : "刷新失败";
     throw e;
+  } finally {
+    clearTimeout(busy);
+    if (req === state.serial) {
+      pendingLoad = false;
+      $("refresh").removeAttribute("aria-busy");
+    }
   }
 }
-
 function apply() {
   const qs = new URLSearchParams([...new FormData(form())].filter(([, v]) => v)).toString();
   return load(1, qs);
 }
-
+function filterBy(params) {
+  for (const [key, value] of Object.entries(params)) field(key).value = value;
+  return apply();
+}
 function reset() {
   HTMLFormElement.prototype.reset.call(form());
   field("category").value = "";
@@ -126,18 +156,16 @@ function reset() {
 }
 
 function setup() {
-  $("mode").textContent = state.cfg.demo ? "模拟数据" : "正式库";
   if (state.cfg.role === "viewer") {
-    for (const id of ["new", "add", "audit"]) $(id).hidden = true;
+    $("batches").hidden = $("audit").hidden = true;
   }
   renderCategories(apply);
-
-  document.querySelectorAll("nav button").forEach((b) => {
-    b.title = b.textContent;
-    b.addEventListener("click", dismiss);
-    if (b.dataset.view) b.onclick = () => changeView(b.dataset.view);
-  });
-
+  document
+    .querySelectorAll("nav [data-view]")
+    .forEach((b) => (b.onclick = () => changeView(b.dataset.view)));
+  document
+    .querySelectorAll("button[aria-label]")
+    .forEach((b) => (b.title = b.getAttribute("aria-label")));
   $("columns").innerHTML = COLS.slice(0, -1)
     .map((c, i) => `<label><input type="checkbox" checked value="${i}">${c}</label>`)
     .join("");
@@ -145,22 +173,34 @@ function setup() {
     const i = Number(e.target.value);
     if (e.target.checked) state.hiddenCols.delete(i);
     else state.hiddenCols.add(i);
-    if (state.last) renderTable(state.last, (nextPage) => load(nextPage));
+    if (state.last) renderTable(state.last, (next) => load(next));
   };
-
-  on("panel", () => showPanel(false));
-  on("hideSide", () => showPanel(false));
-  on("toMap", () => changeView("map"));
+  $("kinds").addEventListener("click", (e) => {
+    if (e.target.closest("button[data-cat]") && isMap()) window.scrollTo(0, 0);
+  });
+  on("backHome", () => changeView("home"));
+  on("brand", () => changeView("home"));
+  on("browseRegions", () => changeView("map"));
+  on("allReports", () => {
+    changeView("data");
+    reset();
+  });
+  on("toMap", () => changeView("home"));
+  on("panel", () => showPanel());
+  on("hideSide", () => showPanel());
   on("showFilters", () => showPanel(true));
   on("new", () => openAdd("text", "", callbacks));
   on("add", () => openAdd("text", "", callbacks));
   on("translate", () => openCodecTool(false, callbacks));
+  on("batches", () => openBatches());
   on("audit", () => openAudit(callbacks));
   on("help", openHelp);
-  on("mask", dismiss);
+  on("csv", () => $("export").click());
+  on("xlsx", () => $("exportExcel").click());
   on("reset", reset);
-  on("refresh", () => load());
-
+  on("refresh", async () => {
+    if (await load()) toast("已刷新当前结果");
+  });
   const exportRecords = async (format) => {
     const params = new URLSearchParams(state.filter);
     params.set("format", format);
@@ -168,89 +208,112 @@ function setup() {
     download(url, "MSHD." + format);
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
-  on("export", () => exportRecords("xlsx"));
-  on("xlsx", () => exportRecords("xlsx"));
-  on("csv", () => exportRecords("csv"));
-
-  on("fold", () => {
-    if (small()) {
-      $("side").hidden = true;
-      $("mask").hidden = !document.body.classList.toggle("open");
-    } else {
-      document.body.classList.toggle("fold");
-    }
-  });
-
-  window.addEventListener("resize", () => {
-    if (small()) document.body.classList.remove("fold");
+  on("export", () => exportRecords("csv"));
+  on("exportExcel", () => exportRecords("xlsx"));
+  on("mask", () => {
+    if (!$("side").hidden) showPanel();
     else dismiss();
   });
-
+  on("fold", () => {
+    setPanel(true);
+    $("rail").hidden = false;
+    $("mask").hidden = !document.body.classList.toggle("open");
+  });
+  for (const id of ["collapse", "hideArchive", "expand"])
+    on(id, () => document.body.classList.toggle("collapsed"));
+  // 软键盘只改变高度时，不打断用户正在填写的筛选条件。
+  let lastWidth = innerWidth;
+  window.addEventListener("resize", () => {
+    if (lastWidth === innerWidth) return;
+    if (lastWidth <= 740 !== innerWidth <= 740) {
+      $("options").hidden = ["map", "analysis"].includes(state.view) || innerWidth <= 740;
+      if (state.last && !$("management").hidden) renderTable(state.last, (next) => load(next));
+    }
+    lastWidth = innerWidth;
+    dismiss();
+    setPanel(!docked() || !state.panelOpen);
+    $("rail").hidden = state.view === "analysis" && !small();
+    if (small()) document.body.classList.remove("collapsed");
+  });
   on("fullscreen", () =>
     document.fullscreenElement
       ? document.exitFullscreen()
       : document.documentElement.requestFullscreen(),
   );
-
-  $("global").onkeydown = (e) => {
-    if (e.key === "Enter") {
-      $("q").value = e.target.value;
-      changeView("data");
-      apply();
+  document.addEventListener("keydown", (e) => {
+    if ($("modal").open || e.defaultPrevented) return;
+    if (e.key === "Escape") {
+      if (!$("side").hidden && !docked()) showPanel();
+      dismiss();
+      $("layerMenu").hidden = true;
+      $("layers").setAttribute("aria-expanded", "false");
     }
-  };
+    if (
+      e.key === "/" &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.target.matches("input,textarea,select")
+    ) {
+      e.preventDefault();
+      if (isMap()) window.scrollTo(0, 0);
+      $("q").focus();
+      $("q").select();
+    }
+  });
   $("q").onkeydown = (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
       apply();
     }
   };
-
+  $("q").addEventListener("search", () => {
+    if (!$("q").value) apply();
+  });
   form().onsubmit = (e) => {
     e.preventDefault();
     apply().then(() => {
-      if (state.view !== "data" || innerWidth < 1200) $("side").hidden = true;
+      if (!docked() && !$("side").hidden) showPanel();
     });
   };
   form().onchange = (e) => {
     if (e.target.tagName === "SELECT") apply();
   };
-
-  on("distribution", (e) => {
-    const b = e.target.closest("[data-kind]");
-    if (b) {
-      field("category").value = b.dataset.kind;
-      apply();
-    }
+  on("carriers", (e) => {
+    const b = e.target.closest("[data-carrier]");
+    if (b) filterBy({ carrier: b.dataset.carrier });
+  });
+  function expandTrend(expanded) {
+    $("trend").hidden = !expanded;
+    $("toggleTrend").setAttribute("aria-expanded", String(expanded));
+  }
+  const compact = matchMedia("(max-width: 500px)");
+  expandTrend(!compact.matches);
+  compact.addEventListener("change", () => expandTrend(!compact.matches));
+  on("toggleTrend", () => {
+    expandTrend($("trend").hidden);
+    atlas.refit();
   });
   on("trend", (e) => {
-    const g = e.target.closest("[data-act]");
-    if (g) {
-      field("start").value = field("end").value = g.dataset.act.slice(4);
-      apply();
-    }
+    const day = e.target.closest("[data-day]")?.dataset.day;
+    if (day) filterBy({ start: day, end: day });
   });
   on("chips", (e) => {
     const k = e.target.closest("button")?.dataset.remove;
     if (k === "all") return reset();
-    if (k) {
-      field(k).value = "";
-      apply();
-    }
+    if (k) filterBy({ [k]: "" });
   });
   on("list", (e) => {
     const r = e.target.closest("[data-row]");
-    if (r) openDetail(r.dataset.row, callbacks);
+    if (r) {
+      // 鼠标点整行时，也让原生对话框记住具体的返回位置。
+      r.querySelector("[data-id]").focus({ preventScroll: true });
+      detail(r.dataset.row);
+    }
   });
   on("pager", (e) => {
     if (e.target.dataset.page) load(Number(e.target.dataset.page));
   });
-
-  const trendObserver = new ResizeObserver(() => {
-    if (state.last && state.view === "home") plot();
-  });
-  trendObserver.observe($("trend"));
-
   changeView("home");
 }
 
@@ -261,9 +324,10 @@ async function init() {
   try {
     state.cfg = await api("config");
   } catch (e) {
-    $("status").textContent = "连接失败";
-    $("status").classList.add("off");
-    toast(e?.message || "无法连接服务");
+    $("mode").textContent = "连接失败";
+    $("mode").classList.add("off");
+    $("refresh").onclick = () => location.reload();
+    toast(e.message || "无法连接服务");
     return;
   }
   setup();
@@ -272,8 +336,7 @@ async function init() {
   $("retention").textContent = "数据保留 " + state.cfg.days + " 天";
   await reset();
   setInterval(() => {
-    if (!document.hidden && !$("modal").open && !isAuthBlocked()) load();
+    if (!document.hidden && !$("modal").open && !isAuthBlocked() && !pendingLoad) load();
   }, 30000);
 }
-
 init();

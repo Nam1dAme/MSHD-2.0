@@ -16,14 +16,15 @@ from disaster_lifecycle_service.domain_aggregate.disaster_record import (
     insert,
     insert_partial,
 )
+from mshd_shared.database import write_tx
+
 from ingestion_service.batch_report.error_catalog import classify_message
 from ingestion_service.batch_report.report_builder import (
     get_batch,
     new_batch_id,
     save_batch,
 )
-from ingestion_service.connectors.file_upload import collect_uploads
-from mshd_shared.database import write_tx
+from ingestion_service.connectors.file_upload import MediaUploadError, collect_uploads
 
 _LINE_RE = re.compile(r"^第 (\d+) 条（行）(.*)$", re.S)
 
@@ -76,6 +77,7 @@ def ingest_upload(
         )
     except ValueError as exc:
         info = classify_message(str(exc))
+        target = exc.filename if isinstance(exc, MediaUploadError) else filename
         save_batch(
             db,
             batch_id=batch_id,
@@ -88,10 +90,10 @@ def ingest_upload(
             failed=1,
             errors=[
                 {
-                    "line": None,
-                    "target": filename,
+                    "line": exc.line if isinstance(exc, MediaUploadError) else None,
+                    "target": target,
                     "error": str(exc),
-                    "raw_value": filename,
+                    "raw_value": target,
                     **info,
                 }
             ],
@@ -118,9 +120,11 @@ def ingest_upload(
             match = _LINE_RE.match(str(exc))
             line = int(match.group(1)) if match else None
             inner = match.group(2) if match else str(exc)
-            target = None
-            if line is not None and 1 <= line <= len(items):
-                target = items[line - 1].get("id")
+            # 表头、空行不会进入 items。严格模式只需匹配一次原始行号。
+            target = next(
+                (item["id"] for item in items if line is not None and item.get("line") == line),
+                None,
+            )
             info = classify_message(inner)
             save_batch(
                 db,

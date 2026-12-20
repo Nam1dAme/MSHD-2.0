@@ -1,0 +1,371 @@
+/* 分析页的阅读顺序：汇总、时间与类别、可追溯的地区记录。 */
+#analysis {
+  --a-line: var(--line);
+  --a-muted: var(--gray);
+  --a-blue: var(--blue);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  padding-bottom: 36px;
+}
+
+#analysis button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  height: auto;
+  padding: 0;
+  gap: 0;
+  min-width: 0;
+  box-shadow: none;
+}
+
+#analysis button:focus-visible {
+  outline: 2px solid var(--a-blue);
+  outline-offset: -2px;
+}
+
+#analysis small,
+#analysis p,
+#analysis .a-metrics dt {
+  color: var(--a-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+#analysis h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+#analysis p {
+  margin: 6px 0 0;
+}
+
+#analysis .a-metrics {
+  margin: 8px 0 0;
+  padding: 24px 0;
+  border-block: 1px solid var(--a-line);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+#analysis .a-metrics div + div {
+  padding-left: clamp(16px, 3vw, 52px);
+}
+
+#analysis .a-metrics dd {
+  letter-spacing: -0.04em;
+  font-size: 30px;
+  font-weight: 570;
+  line-height: 1.15;
+  margin: 6px 0 0;
+}
+
+#analysis .a-metrics div:first-child dd {
+  color: var(--ink);
+  font-weight: 625;
+}
+#analysis .a-metrics small {
+  letter-spacing: 0;
+  margin-left: 7px;
+}
+
+#analysis .a-figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr);
+  gap: clamp(24px, 3vw, 48px);
+  padding-block: 28px;
+  border-bottom: 1px solid var(--a-line);
+}
+
+#analysis .a-dates {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+#analysis .a-pan {
+  display: none;
+}
+
+#analysis .a-bars {
+  display: flex;
+  height: 156px;
+  margin: 42px 0 34px;
+  width: max-content;
+  min-width: 100%;
+  background: repeating-linear-gradient(to top, #edf0f4 0 1px, transparent 1px 25%);
+  border-bottom: 1px solid #dce2ea;
+}
+
+#analysis .a-years {
+  margin-bottom: 53px;
+}
+
+#analysis .a-day {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: 1 0 42px;
+  min-width: 42px;
+  position: relative;
+}
+
+#analysis .a-day time {
+  position: absolute;
+  top: calc(100% + 9px);
+  font-size: 12px;
+  color: var(--a-muted);
+}
+
+#analysis .a-day time b {
+  display: block;
+  font-weight: 500;
+}
+
+#analysis .a-bar {
+  position: relative;
+  width: min(48%, 31px);
+  background: #97afca;
+  border-radius: 4px 4px 0 0;
+  transition: background-color 0.14s;
+}
+
+#analysis .a-bar span {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: #425774;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#analysis .a-peak .a-bar,
+#analysis .a-day:is(:hover, :focus-visible) .a-bar {
+  background: var(--a-blue);
+}
+
+#analysis .a-day:is(:hover, :focus-visible) :is(time, span),
+#analysis .a-peak .a-bar span {
+  color: var(--a-blue);
+  font-weight: 600;
+}
+
+#analysis .a-kinds {
+  border-left: 1px solid var(--a-line);
+  padding-left: clamp(20px, 3vw, 48px);
+}
+
+#analysis .a-kind {
+  display: grid;
+  grid-template-columns: 7.5em minmax(30px, 1fr) minmax(2.5em, max-content) 4.4em;
+  width: 100%;
+  text-align: left;
+  min-height: 47px;
+  align-items: center;
+  font-size: 14px;
+}
+
+#analysis .a-kind:first-of-type {
+  margin-top: 20px;
+}
+
+#analysis strong {
+  font-weight: 550;
+}
+
+#analysis .a-kind :is(small, strong) {
+  text-align: right;
+}
+
+#analysis .a-track {
+  display: block;
+  height: 4px;
+  background: var(--track);
+  border-radius: 3px;
+  margin-right: 16px;
+}
+
+#analysis .a-track i {
+  display: block;
+  height: 100%;
+  background: var(--chart);
+  border-radius: inherit;
+}
+
+/* 两种占比均以当前筛选的总报送量为分母。 */
+#analysis .a-kind:is(:hover, :focus-visible) .a-track i,
+#analysis .a-region:is(:hover, :focus-within) .a-track i {
+  background: var(--blue);
+}
+#analysis .a-region:not(.a-labels):is(:hover, :focus-within) {
+  background: #f8fafc;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #analysis .a-track i,
+  #analysis .a-region {
+    transition: background-color 140ms;
+  }
+  #analysis button,
+  #analysis .a-day time,
+  #analysis .a-bar span {
+    transition: color 140ms;
+  }
+  #analysis .a-region button svg {
+    transition: transform 140ms var(--ease);
+  }
+  #analysis .a-region button:is(:hover, :focus-visible) svg {
+    transform: translateX(2px);
+  }
+}
+#analysis .a-kind:focus-visible {
+  outline-offset: 0;
+}
+#analysis .a-regions {
+  padding-top: 26px;
+}
+
+#analysis .a-region {
+  display: grid;
+  grid-template-columns: 1.15fr 0.6fr 1.55fr 1.35fr 1.45fr;
+  gap: 3%;
+  align-items: center;
+  min-height: 52px;
+  border-bottom: 1px solid var(--a-line);
+}
+
+#analysis .a-region button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  min-height: 38px;
+  white-space: normal;
+}
+
+#analysis .a-region button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#analysis .a-region button svg {
+  color: var(--a-muted);
+}
+
+#analysis .a-region button:hover,
+#analysis .a-kind:hover {
+  color: var(--a-blue);
+}
+
+#analysis .a-region:not(.a-labels) > span,
+#analysis .a-region time,
+#analysis .a-labels {
+  color: var(--a-muted);
+  font-size: 13px;
+}
+
+#analysis .a-labels {
+  margin-top: 10px;
+  min-height: 40px;
+}
+
+#analysis .a-share {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 3.85em;
+  text-align: right;
+}
+
+#analysis .a-empty {
+  text-align: center;
+  padding: 15vh 0;
+}
+
+#analysis .a-empty svg {
+  margin: 0 auto 14px;
+  color: var(--a-muted);
+}
+
+#analysis .a-empty h3 {
+  justify-content: center;
+}
+
+@media (max-width: 950px) {
+  #analysis .a-figures {
+    grid-template-columns: 100%;
+  }
+  #analysis .a-kinds {
+    padding: 24px 0 0;
+    border: 0;
+    border-top: 1px solid var(--a-line);
+  }
+  #analysis .a-region {
+    grid-template-columns: 1fr 0.65fr 1fr 1.2fr;
+  }
+  #analysis .a-region > :nth-child(4) {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  #analysis .a-metrics {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 22px;
+  }
+  #analysis .a-metrics div:nth-child(3) {
+    padding-left: 0;
+    border: 0;
+  }
+  #analysis .a-metrics dd {
+    font-size: 26px;
+  }
+  #analysis .a-bars {
+    height: 120px;
+    margin-top: 32px;
+  }
+  #analysis .a-dates {
+    container-type: inline-size;
+  }
+  #analysis .a-pan {
+    display: block;
+    float: right;
+    font-size: 12px;
+  }
+  #analysis .a-day {
+    min-width: max(40px, 100cqi / 7);
+    flex-basis: max(40px, 100cqi / 7);
+  }
+  #analysis .a-kinds .a-kind {
+    font-size: 13px;
+    min-height: 44px;
+  }
+  #analysis .a-region {
+    grid-template-columns: 1fr auto 5em;
+    row-gap: 0;
+    padding-block: 10px;
+  }
+  #analysis .a-labels {
+    padding-block: 0;
+  }
+  #analysis .a-region > :last-child {
+    grid-column: 1 / -1;
+    color: var(--a-muted);
+    font-size: 13px;
+  }
+  #analysis .a-labels > :last-child,
+  #analysis .a-share .a-track {
+    display: none;
+  }
+  #analysis .a-share {
+    display: block;
+  }
+  #analysis .a-labels > :nth-child(3) {
+    text-align: right;
+  }
+}

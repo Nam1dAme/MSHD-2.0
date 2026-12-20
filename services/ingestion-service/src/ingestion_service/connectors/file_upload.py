@@ -8,6 +8,15 @@ from ingestion_service.parsers.excel_text import spreadsheet
 from ingestion_service.parsers.media import media
 
 
+class MediaUploadError(ValueError):
+    """严格模式下保留出错文件的位置，同时维持原错误消息。"""
+
+    def __init__(self, message: str, line: int, filename: str | None):
+        super().__init__(message)
+        self.line = line
+        self.filename = filename
+
+
 def collect_uploads(
     files: Sequence[Any], mode: str | None, desc: str, partial: bool = False
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -22,20 +31,25 @@ def collect_uploads(
     if mode == "media":
         items: list[dict[str, Any]] = []
         errors: list[dict[str, Any]] = []
-        for upload in files:
+        for line, upload in enumerate(files, 1):
+            name = getattr(upload, "filename", None)
             try:
-                items.append(media(upload.filename, upload.read(), desc))
+                item = media(name, upload.read(), desc)
             except ValueError as exc:
                 if not partial:
-                    raise
+                    raise MediaUploadError(str(exc), line, name) from exc
                 errors.append(
                     {
-                        "line": None,
-                        "target": getattr(upload, "filename", None),
+                        "line": line,
+                        "target": name,
                         "error": str(exc),
-                        "raw_value": getattr(upload, "filename", None),
+                        "raw_value": name,
                     }
                 )
+            else:
+                # 前面的文件可能已被隔离，后续入库错误仍需使用原始序号。
+                item["line"] = line
+                items.append(item)
         return items, errors
     if len(files) == 1:
         return spreadsheet(files[0]), []

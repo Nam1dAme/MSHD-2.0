@@ -1,9 +1,9 @@
-import { $, esc, initIcons, dismiss, small, state as ui } from "/static/js/state.js";
+import { $, esc, initIcons, dismiss, small, state as ui } from "./state.js";
 import { download } from "/static/js/api.js";
 import { renderMap, fit } from "./map.js";
 
-import { renderCharts, plot } from "/static/js/charts.js";
-import { renderCategories, renderChips, renderTable } from "/static/js/table.js";
+import { renderCharts, plot } from "./charts.js";
+import { renderCategories, renderChips, renderTable } from "./table.js";
 let sequence = 0;
 let detailSequence = 0;
 let data;

@@ -1,87 +1,122 @@
-/**
- * 总览统计卡片、14 日 SVG 趋势图与 CSS conic-gradient 类别分布环。
- */
+/** 首页仅统计报送，不把地理码和时间组合误认为独立地震。 */
+import { $, esc, state } from "./state.js";
 
-import { $, COLORS, icon, state } from "./state.js";
+const previousCharts = new WeakMap();
 
-export function plot() {
-  const el = $("trend");
-  if (!el || !el.clientWidth || !state.last) return;
-  const data = state.last.days.map((d) => [d.label, d.n]);
-  const w = el.clientWidth;
-  const h = el.clientHeight;
-  const baseline = h - 28;
-  if (!data.length) {
-    el.innerHTML = '<div class="pie muted">暂无记录</div>';
-    return;
+/** 相同输出保留原节点。只有同一项目的柱长发生变化时才过渡，读数始终直接更新。 */
+export function updateChart(host, html) {
+  if (previousCharts.get(host) === html) return;
+  const focused = host.contains(document.activeElement) ? document.activeElement.dataset : null;
+  const before = new Map();
+  if (
+    host.querySelector("[data-bar]") &&
+    host.offsetWidth &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    for (const bar of host.querySelectorAll("[data-bar]")) {
+      before.set(bar.dataset.bar, bar.style.height || bar.style.width);
+    }
   }
-  const step = Math.ceil(Math.max(...data.map((a) => a[1])) / 4);
-  const X = (i) => (data.length === 1 ? w / 2 : 32 + ((w - 56) * i) / (data.length - 1));
-  const Y = (n) => baseline - (n / (4 * step)) * (baseline - 15);
-  const points = data.map(([, n], i) => `${X(i)},${Y(n)}`).join(" ");
-  const gap = Math.max(1, Math.ceil((data.length * 45) / Math.max(1, w - 50)));
-  el.innerHTML = `<svg width="${w}" height="${h}" aria-label="灾情记录趋势"><defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#1462ec" stop-opacity=".19"/><stop offset="1" stop-color="#1462ec" stop-opacity=".02"/></linearGradient></defs>
- ${[0, 1, 2, 3, 4].map((n) => `<path d="M30 ${Y(n * step)}H${w - 14}" stroke="#e8eaf0"/><text x="18" text-anchor="end" y="${Y(n * step) + 4}">${step * n}</text>`).join("")}
- <polygon fill="url(#area)" points="${X(0)},${baseline} ${points} ${X(data.length - 1)},${baseline}"/><polyline points="${points}" stroke="#0052d9" stroke-width="2.3" fill="none" stroke-linejoin="round"/>
- ${data.map(([day, n], i) => `<g data-act="day:${day}" data-tip="${day}　${n} 条"><circle cx="${X(i)}" cy="${Y(n)}" r="3" stroke="#0052d9" stroke-width="2" fill="white"/>${(data.length - 1 - i) % gap === 0 ? `<text x="${X(i)}" y="${h - 5}" text-anchor="middle">${day.slice(5).replace("-", "/")}</text>` : ""}<rect x="${X(i) - Math.min(21, (w - 56) / data.length / 2)}" y="0" width="${Math.min(42, (w - 56) / data.length)}" height="${baseline}" fill="transparent"/></g>`).join("")}</svg><div class="tip" hidden></div>`;
-  const t = el.querySelector(".tip");
-  el.querySelectorAll("g").forEach((g) => {
-    g.onmouseenter = () => {
-      const c = g.firstChild;
-      t.hidden = false;
-      t.textContent = g.dataset.tip;
-      t.style.left = Math.max(0, Math.min(w - 152, Number(c.getAttribute("cx")) - 70)) + "px";
-      t.style.top = Math.max(4, Number(c.getAttribute("cy")) - 42) + "px";
-    };
-    g.onmouseleave = () => (t.hidden = true);
-  });
+  host.innerHTML = html;
+  previousCharts.set(host, html);
+  if (before.size) {
+    for (const bar of host.querySelectorAll("[data-bar]")) {
+      const from = before.get(bar.dataset.bar);
+      const axis = bar.style.height ? "height" : "width";
+      const to = bar.style[axis];
+      if (from && from !== to) {
+        bar.animate?.({ [axis]: [from, to] }, { duration: 180, easing: "ease-out" });
+      }
+    }
+  }
+  if (focused) {
+    const [key, value] = Object.entries(focused)[0] || [];
+    if (key) {
+      const next = [...host.querySelectorAll("button")].find((b) => b.dataset[key] === value);
+      next?.focus({ preventScroll: true });
+    }
+  }
+}
+
+function setText(node, value) {
+  if (node.textContent !== value) node.textContent = value;
 }
 
 export function renderCharts(d) {
-  const s = d.summary;
-  const nums = [s.total, s.events, s.provinces, s.files];
-  const labels = ["灾情记录", "地区与震发时间组合", "涉及省级区域", "附件数量"];
-  const values = d.days.map((a) => a.n);
-  const maxVal = Math.max(...values, 1);
-  const x = values
-    .map(
-      (n, i) => `${(i * 98) / Math.max(values.length - 1, 1) + 1},${40 - (34 * n) / maxVal}`,
-    )
-    .join(" ");
-  const mini = `<svg class="mini" viewBox="0 0 100 44"><polygon fill="#ffffff24" points="1,44 ${x} 99,44"/><polyline points="${x}" stroke="#fff" stroke-width="2" fill="none"/></svg>`;
-  $("summary").innerHTML = nums
-    .map(
-      (n, i) =>
-        `<div class="card stat"><div><span>${labels[i]}</span><strong>${n.toLocaleString()}</strong></div>${i === 0 && n ? mini : `<div class="round">${icon(["db", "wave", "pin", "file"][i], 24)}</div>`}</div>`,
-    )
-    .join("");
-  $("stats").innerHTML = labels
-    .map((l, i) => `<div class="kv"><span>${l}</span><b>${nums[i]}</b></div>`)
-    .join("");
-
-  const counts = Object.values(state.cfg.categories).map(
-    (name) => d.kinds.find((x) => x.label === name)?.n || 0,
+  const { total, provinces, files } = d.summary;
+  const metrics = [
+    ["报送记录", total],
+    ["省级区域", provinces],
+    ["附件", files],
+  ];
+  updateChart(
+    $("summary"),
+    metrics
+      .map(([k, v]) => `<div><strong>${v.toLocaleString()}</strong><span>${k}</span></div>`)
+      .join(""),
   );
-  let end = 0;
-  const fill = counts
-    .map((n, i) => {
-      const start = end;
-      end += (100 * n) / (s.total || 1);
-      return n
-        ? `${COLORS[i % COLORS.length]} ${start}% ${Math.max(start, end - 0.35)}%,white ${Math.max(start, end - 0.35)}% ${end}%`
-        : "";
+  updateChart(
+    $("stats"),
+    metrics.map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`).join(""),
+  );
+  const params = new URLSearchParams(state.filter);
+  const carrier = params.get("carrier") || "";
+  const selected = params.get("category");
+  const carriers = $("carriers");
+  updateChart(
+    carriers,
+    [["", "全部"], ...Object.entries(state.cfg.carriers)]
+      .map(([k, v]) => `<button data-carrier="${esc(k)}">${esc(v)}</button>`)
+      .join(""),
+  );
+  for (const button of carriers.children) {
+    const pressed = String(button.dataset.carrier === carrier);
+    if (button.getAttribute("aria-pressed") !== pressed)
+      button.setAttribute("aria-pressed", pressed);
+  }
+  const counts = Object.fromEntries(d.kinds.map((x) => [x.label, x.n]));
+  document.querySelectorAll("[data-cat]").forEach((b) => {
+    const name = state.cfg.categories[b.dataset.cat];
+    const n = name ? counts[name] || 0 : total;
+    // 分类已筛选时，服务端只返回这一类，不能把其余类的数量误标成 0。
+    setText(b.querySelector("b"), selected && b.dataset.cat !== selected ? "" : n.toLocaleString());
+    const track = b.querySelector("i");
+    if (track.hidden !== Boolean(selected)) track.hidden = Boolean(selected);
+    const portion = (100 * n) / Math.max(total, 1) + "%";
+    if (b.style.getPropertyValue("--portion") !== portion)
+      b.style.setProperty("--portion", portion);
+  });
+  // 柱图展示有记录的日期；缺日不当作连续时间，也不补零。
+  const days = d.days;
+  const timeline = $("timeline");
+  const hide = !days.length || state.view !== "home";
+  if (timeline.hidden !== hide) timeline.hidden = hide;
+  const ranges = $("ranges").parentElement;
+  if (ranges.hidden !== (state.view === "home")) ranges.hidden = state.view === "home";
+  if (!days.length) {
+    updateChart($("trend"), "");
+    return;
+  }
+  const start = days[0].label,
+    end = days.at(-1).label;
+  const caption = "最近 " + days.length + " 个有报送的发生日，点选柱条筛选日期";
+  if (timeline.getAttribute("aria-label") !== caption) timeline.setAttribute("aria-label", caption);
+  const max = Math.max(1, ...days.map((x) => x.n));
+  const shortDate = (day) => day.replaceAll("-", ".");
+  setText(
+    $("dateRange"),
+    start === end ? shortDate(start) : shortDate(start) + " – " + shortDate(end),
+  );
+  const trend = days
+    .map(({ label, n }, i) => {
+      const split = i && Date.parse(label) - Date.parse(days[i - 1].label) > 86400000;
+      const yearChanged = i > 0 && label.slice(0, 4) !== days[i - 1].label.slice(0, 4);
+      const date = yearChanged ? label.slice(0, 4) : label.slice(5).replace("-", "/");
+      const title = label + " · " + n + " 条";
+      const labelVisible =
+        yearChanged || (i % 3 === 0 && days.length - i > 2) || i === days.length - 1;
+      return `<button data-day="${esc(label)}" data-hint="${esc(title)}" aria-label="按发生日期筛选，${esc(title)}" class="${split ? "interval" : ""} ${n === max ? "peak" : ""}"><i data-bar="${esc(label)}" style="height:${Math.max(3, (n * 34) / max)}px"></i><small>${labelVisible ? esc(date) : ""}</small></button>`;
     })
-    .filter(Boolean)
-    .join(",");
-
-  $("distribution").innerHTML =
-    `<div class="pie"><div class="ring" style="background:${fill ? "conic-gradient(" + fill + ")" : "#edf0f5"}"><div class="hole"><b>${s.total}</b><small>记录总数</small></div></div><div class="legend">${Object.entries(
-      state.cfg.categories,
-    )
-      .map(
-        ([k, name], i) =>
-          `<button data-kind="${k}"><i style="background:${COLORS[i % COLORS.length]}"></i>${name}<span class="space"></span><b>${counts[i]}</b><small>${+((counts[i] * 100) / (s.total || 1)).toFixed(1)}%</small></button>`,
-      )
-      .join("")}</div></div>`;
-  if (state.view === "home") plot();
+    .join("");
+  updateChart($("trend"), trend);
 }

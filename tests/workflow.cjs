@@ -60,7 +60,7 @@ const launch = async () => {
     if (evidence) await p.screenshot({ path: path.join(evidence, "T04-08_B_M2_fixture-history.png") });
     await p.keyboard.press("Escape");
     // 先监听下载事件，再点击按钮，避免小文件下载过快错过事件。
-    const [file] = await Promise.all([p.waitForEvent("download"), click("#export")]);
+    const [file] = await Promise.all([p.waitForEvent("download"), click("#exportExcel")]);
     assert.equal(file.suggestedFilename(), "MSHD.xlsx");
     assert.ok(fs.readFileSync(await file.path()).subarray(0, 2).equals(Buffer.from("PK")));
     await click("[data-id]");

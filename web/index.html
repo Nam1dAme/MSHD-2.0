@@ -2,193 +2,283 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link
+      rel="preload"
+      href="/static/fonts/inter-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="icon" href="/static/mark.svg" />
     <title>震情台 · MSHD 2.0</title>
     <link rel="stylesheet" href="/static/leaflet/leaflet.css" />
     <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/atlas.css" />
+    <link rel="stylesheet" href="/static/analytics.css" />
+    <link rel="stylesheet" href="/static/import.css" />
+    <link rel="stylesheet" href="/static/dossier.css" />
   </head>
-  <body>
+  <body data-view="home">
     <header>
-      <div class="brand">
-        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="7" fill="#0052d9" />
-          <path
-            d="M3 17H9L12.5 8L17 24L21 12L23.5 17H29"
-            stroke="white"
-            stroke-width="2.2"
-            fill="none"
-            stroke-linejoin="round"
-          /></svg
-        ><b>震情台</b><em>MSHD 2.0</em>
-      </div>
-
-      <button class="icon" id="fold" data-icon="menu" aria-label="切换导航"></button>
-      <label class="global"
-        ><span data-icon="search"></span
-        ><input
-          id="global"
-          type="search"
-          aria-label="全局搜索"
-          placeholder="搜索区划、编码或指标"
-          maxlength="100"
-      /></label>
-      <div class="space"></div>
-      <span class="demo" id="mode"></span>
-      <button class="icon" id="refresh" data-icon="refresh" aria-label="刷新数据"></button>
-      <button class="icon" id="fullscreen" data-icon="screen" aria-label="切换全屏"></button>
-      <button class="icon" id="help" data-icon="help" aria-label="使用说明"></button>
-      <span class="line"></span>
-      <div class="user">
-        <span class="avatar" data-icon="user"></span><span id="status" role="status">连接中</span>
+      <button id="fold" class="icon" data-icon="menu" aria-label="打开工具与分类"></button>
+      <button class="brand" id="brand" aria-label="震情台首页">
+        <img width="34" height="34" alt="" src="/static/mark.svg" />
+        <span class="wordmark"><b>震情台</b><em>MSHD 2.0</em></span>
+      </button>
+      <nav aria-label="主导航">
+        <button data-view="home" aria-current="page">灾情总览</button>
+        <button data-view="map">区域档案</button>
+        <button data-view="analysis">数据分析</button>
+        <button data-view="data">资料管理</button>
+      </nav>
+      <div class="headerTools">
+        <span id="mode"></span>
+        <button class="icon" id="refresh" data-icon="refresh" aria-label="刷新数据"></button>
+        <button class="icon" id="fullscreen" data-icon="screen" aria-label="切换全屏"></button>
+        <button class="icon" id="help" data-icon="help" aria-label="使用说明"></button>
+        <span class="line"></span>
+        <button id="add" class="btn primary" data-icon="plus">接入数据</button
+        ><button id="new" hidden class="btn primary" data-icon="plus">接入数据</button>
       </div>
     </header>
-    <div id="mask" class="mask" hidden></div>
-    <nav aria-label="主导航">
-      <button data-view="home" class="active" data-icon="dashboard"><span>灾情总览</span></button>
-      <button data-view="map" data-icon="map"><span>灾情地图</span></button>
-      <button data-view="data" data-icon="db"><span>灾情明细</span></button>
-      <div class="navlabel">灾情分类</div>
-      <div id="categories"></div>
-      <div class="navlabel">数据管理</div>
-      <button id="add" data-icon="upload"><span>接入数据</span></button>
-      <button id="translate" data-icon="code"><span>编码工具</span></button>
-      <button id="audit" data-icon="log"><span>管理日志</span></button>
-      <div class="space"></div>
-      <div class="navfoot"><small id="retention"></small></div>
-    </nav>
-    <main>
-      <div id="workspace" class="dashboard">
-        <div id="summary" class="metrics"></div>
-        <div id="charts" class="charts">
-          <section class="card">
-            <div class="heading">
-              <h2>灾情记录趋势</h2>
-              <small>最近 14 个有数据日</small>
+    <button id="mask" aria-label="关闭面板" hidden></button>
+    <main id="workspace">
+      <section id="rail" aria-label="灾情浏览与工具">
+        <div class="railBody">
+          <div id="intro">
+            <div class="row">
+              <h1>灾情概览</h1>
+              <button
+                class="icon"
+                id="collapse"
+                data-icon="collapse"
+                aria-label="收起侧栏"
+              ></button>
             </div>
-            <div class="plot" id="trend"></div>
+            <div id="summary" class="metrics"></div>
+          </div>
+          <div id="archive">
+            <div class="row">
+              <button class="link" id="backHome" data-icon="prev">全部区域</button>
+              <button
+                class="icon"
+                id="hideArchive"
+                data-icon="collapse"
+                aria-label="收起区域档案"
+              ></button>
+            </div>
+            <div id="focusInfo"></div>
+          </div>
+          <div id="manageTools">
+            <h3>资料管理</h3>
+            <button class="wide" id="allReports" data-icon="list">全部报送</button>
+          </div>
+          <section id="kinds">
+            <h3>灾情分类</h3>
+            <div id="categories"></div>
           </section>
-          <section class="card">
-            <div class="heading">
-              <h2>灾情类别分布</h2>
-              <small>按报送数</small>
+          <section id="regions">
+            <div class="row">
+              <h3>报送地区</h3>
+              <button class="link" id="browseRegions">
+                区域档案 <span data-icon="next"></span>
+              </button>
             </div>
-            <div class="plot" id="distribution"></div>
+            <div id="places"></div>
+            <small id="located"></small>
           </section>
         </div>
-        <section class="card ledger" id="records">
-          <div class="heading">
-            <div>
-              <span class="round" data-icon="db"></span>
-              <h2 id="heading">灾情明细</h2>
-              <span class="count" id="count"></span>
-              <button class="icon" id="toMap" data-icon="map" aria-label="查看灾情地图"></button>
+        <div id="utilities">
+          <button id="batches" data-icon="batch">导入批次</button>
+          <button id="translate" data-icon="code">编码工具</button>
+          <button id="audit" data-icon="log">管理日志</button>
+        </div>
+      </section>
+      <div id="stage">
+        <section id="geoView" aria-label="灾情地图">
+          <div id="map" aria-label="灾情范围与位置地图"></div>
+          <div class="mapSearch">
+            <button class="icon float" id="expand" data-icon="panel" aria-label="展开侧栏"></button>
+            <div id="mapQuery"></div>
+          </div>
+          <div class="mapBar">
+            <button
+              class="btn float"
+              id="layers"
+              data-icon="layers"
+              aria-expanded="false"
+              aria-controls="layerMenu"
+            >
+              <span>图层</span>
+            </button>
+            <div id="layerMenu" class="float" hidden>
+              <b>底图</b>
+              <label><input id="terrain" type="checkbox" checked />地形晕渲</label>
+              <label><input id="labels" type="checkbox" checked />地名标注</label>
+              <label><input id="roads" type="checkbox" />主要道路</label>
+              <label><input id="ranges" type="checkbox" checked />报送范围</label>
+              <a href="/static/map-sources.txt" target="_blank" rel="noopener"
+                >底图来源与精度说明 ↗</a
+              >
             </div>
-            <div class="tools">
-              <label class="field"
-                ><span data-icon="search"></span
-                ><input
-                  type="search"
-                  id="q"
-                  name="q"
-                  form="filters"
-                  maxlength="100"
-                  placeholder="搜索区划、编码或指标"
-                  aria-label="关键词"
-              /></label>
-              <button id="showFilters" class="btn" data-icon="filter" aria-label="筛选条件">
-                <span>筛选</span>
-              </button>
-              <button id="export" class="btn" data-icon="export">导出数据</button>
-              <button id="new" class="btn primary" data-icon="plus" aria-label="接入数据">
-                <span>接入数据</span>
-              </button>
+            <div class="mapActions float">
               <button
-                id="panel"
                 class="icon"
-                data-icon="panel"
-                aria-label="切换右栏"
-                hidden
+                id="overview"
+                data-icon="fit"
+                aria-label="全览所有报送地区"
+              ></button>
+              <button
+                class="icon"
+                id="refocus"
+                data-icon="target"
+                aria-label="定位选中地区"
               ></button>
             </div>
           </div>
-          <div class="chips" id="chips"></div>
-          <div class="scroll" id="grid">
-            <table>
-              <colgroup></colgroup>
-              <thead>
-                <tr></tr>
-              </thead>
-              <tbody id="list"></tbody>
-            </table>
-          </div>
-          <div class="page" id="pager"></div>
-          <div id="geoView" hidden>
-            <div id="map" aria-label="灾情范围与位置地图"></div>
-            <div class="mapBar">
-              <button class="btn" id="overview" data-icon="screen">全览</button
-              ><button id="refocus" class="btn" data-icon="pin">定位</button>
+          <span id="mapError" role="status" hidden></span>
+          <div class="mapLegend float" id="key"></div>
+          <div id="timeline" class="float" hidden>
+            <div class="timelineTitle">
+              <strong>发生日分布</strong><span id="dateRange"></span>
+              <button
+                class="icon"
+                id="toggleTrend"
+                data-icon="down"
+                aria-expanded="true"
+                aria-label="切换时间分布"
+              ></button>
             </div>
-            <div class="mapLegend" id="key"></div>
-            <div class="locations">
-              <div class="heading">
-                <h3>区域信息</h3>
-                <small id="located"></small>
-              </div>
-              <div id="focusInfo"></div>
-              <div id="places"></div>
-            </div>
+            <div id="trend"></div>
           </div>
         </section>
-        <aside id="side" hidden>
-          <button class="icon" data-icon="close" id="hideSide" aria-label="关闭右栏"></button>
-          <details id="infoPane" open>
-            <summary data-icon="info">信息</summary>
-            <div class="inside" id="stats"></div>
-          </details>
-          <details id="options">
-            <summary data-icon="layout">布局选项</summary>
-            <div class="inside" id="columns"></div>
-          </details>
-          <details id="filterPane">
-            <summary data-icon="filter">筛选条件</summary>
-            <div class="inside">
-              <form class="stack" id="filters">
-                <input type="hidden" name="category" />
-                <label>地区<select name="province" aria-label="地区"></select></label
-                ><label>来源<select name="source" aria-label="来源"></select></label>
-                <label>载体<select name="carrier" aria-label="载体"></select></label>
+        <section id="records" aria-label="报送资料">
+          <div class="pageTop">
+            <div class="titleRow">
+              <h1 id="heading">报送明细</h1>
+              <span id="count" class="count"></span>
+              <button class="icon" id="toMap" data-icon="map" aria-label="返回地图"></button>
+            </div>
+            <div class="tools">
+              <div id="tableQuery">
+                <div id="query">
+                  <div class="queryRow">
+                    <label class="field"
+                      ><span data-icon="search"></span>
+                      <input
+                        type="search"
+                        id="q"
+                        name="q"
+                        form="filters"
+                        maxlength="100"
+                        placeholder="搜索地区、编码或指标"
+                        aria-label="搜索地区、编码或指标"
+                      />
+                      <kbd id="shortcut">/</kbd>
+                    </label>
+                    <button
+                      id="showFilters"
+                      aria-controls="side"
+                      class="btn"
+                      data-icon="sliders"
+                      aria-label="筛选条件"
+                    >
+                      <span>筛选</span>
+                    </button>
+                  </div>
+                  <div class="chips" id="chips"></div>
+                </div>
+              </div>
+              <button id="export" class="btn" data-icon="export" aria-label="导出 CSV">
+                <span>CSV</span>
+              </button>
+              <button id="exportExcel" class="btn" data-icon="export" aria-label="导出 Excel">
+                <span>Excel</span>
+              </button>
+
+              <button
+                id="panel"
+                aria-controls="side"
+                class="icon"
+                data-icon="panel"
+                aria-label="切换信息栏"
+              ></button>
+            </div>
+          </div>
+          <div id="analysis" hidden></div>
+          <div id="management">
+            <div id="carriers" aria-label="按载体筛选"></div>
+            <div class="scroll" id="grid">
+              <table>
+                <colgroup></colgroup>
+                <thead>
+                  <tr></tr>
+                </thead>
+                <tbody id="list"></tbody>
+              </table>
+            </div>
+            <div class="page" id="pager"></div>
+          </div>
+        </section>
+      </div>
+      <aside id="side" hidden>
+        <div class="row sideTitle">
+          <h3>查看选项</h3>
+          <button id="hideSide" class="icon" data-icon="close" aria-label="关闭右栏"></button>
+        </div>
+        <details id="infoPane" open>
+          <summary data-icon="info">当前结果</summary>
+          <div class="inside" id="stats"></div>
+        </details>
+        <details id="options">
+          <summary data-icon="layout">显示列</summary>
+          <div class="inside" id="columns"></div>
+        </details>
+        <details id="filterPane">
+          <summary data-icon="sliders">筛选条件</summary>
+          <div class="inside">
+            <form class="stack" id="filters">
+              <input type="hidden" name="category" />
+              <label>地区<select name="province" aria-label="地区"></select></label>
+              <label>来源<select name="source" aria-label="来源"></select></label>
+              <label>载体<select name="carrier" aria-label="载体"></select></label>
                 <label>状态<select name="status">
                   <option value="">有效</option>
                   <option value="expired">失效</option>
                   <option value="archived">归档</option>
                 </select></label>
-                <label>开始日期<input name="start" type="date" /></label
-                ><label>结束日期<input name="end" type="date" /></label>
-                <div class="row">
-                  <button class="btn primary">查询</button
-                  ><button type="button" class="btn" id="reset">重置</button>
-                </div>
-              </form>
-            </div>
-          </details>
-          <details>
-            <summary data-icon="export">导出数据</summary>
-            <div class="inside">
-              <p>导出全部匹配记录，包含其他页。</p>
-              <button id="xlsx" class="btn">下载 Excel</button>
-              <button id="csv" class="btn">下载 CSV</button>
-            </div>
-          </details>
-          <div class="space"></div>
-          <small class="asideFoot" id="subtitle"></small>
-        </aside>
-      </div>
+              <label>开始日期<input name="start" type="date" /></label>
+              <label>结束日期<input name="end" type="date" /></label>
+              <div class="row">
+                <button class="btn primary">查询</button>
+                <button type="button" class="btn" id="reset">重置</button>
+              </div>
+            </form>
+          </div>
+        </details>
+        <details>
+          <summary data-icon="export">导出数据</summary>
+          <div class="inside">
+            <p>导出全部匹配记录，包含其他页。</p>
+            <button id="csv" class="btn">下载 CSV</button>
+            <button id="xlsx" class="btn">下载 Excel</button>
+          </div>
+        </details>
+        <div class="asideFoot">
+          <span id="status" role="status">连接中</span><span id="subtitle"></span
+          ><span id="retention"></span>
+        </div>
+      </aside>
     </main>
     <dialog id="modal" aria-labelledby="title">
       <div class="heading">
-        <h2 id="title"></h2>
-        <button class="icon" id="close" aria-label="关闭" data-icon="close"></button>
+        <div class="drawerName">
+          <img src="/static/mark.svg" alt="" width="24" height="24" />
+          <h2 id="title"></h2>
+          <span id="recordMode" hidden>模拟数据</span>
+        </div>
+        <button class="icon" id="close" data-icon="close" aria-label="关闭"></button>
       </div>
       <div id="content"></div>
     </dialog>

@@ -27,7 +27,10 @@ def preview(db):
 
     @app.get("/design/<name>")
     def design(name):
-        if name not in {"index.html", "review.js", "map.js", "style.css"}:
+        if name not in {
+            "index.html", "review.js", "map.js", "style.css",
+            "baseline.css", "mark.svg", "state.js", "charts.js", "table.js",
+        }:
             abort(404)
         return send_from_directory(Path(__file__).parent.resolve(), name)
 

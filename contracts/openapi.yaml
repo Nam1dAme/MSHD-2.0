@@ -78,7 +78,12 @@ paths:
           application/json:
             schema:
               oneOf:
-                - $ref: "#/components/schemas/CodecRequest"
+                - type: object
+                  required: [id]
+                  properties:
+                    id: { type: string, description: 允许提交格式错误的文本以获取诊断 }
+                  not: { required: [ids] }
+                - $ref: "#/components/schemas/CodecParts"
                 - type: object
                   properties:
                     ids:
@@ -95,6 +100,7 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/CodecValidation"
                   - type: object
+                    required: [total, valid, invalid, results]
                     properties:
                       total: { type: integer }
                       valid: { type: integer }
@@ -489,6 +495,7 @@ components:
         suggestion: { type: string }
     CodecValidation:
       type: object
+      required: [id, valid, errors]
       properties:
         id: { type: string }
         valid: { type: boolean }
@@ -540,10 +547,21 @@ components:
               type: array
               items: { $ref: "#/components/schemas/ImportErrorItem" }
     CodecRequest:
+      description: 传入 id 直接解码，否则用 7 段定宽数字字符串编码后解码
+      oneOf:
+        - type: object
+          required: [id]
+          properties:
+            id: { type: string, pattern: "^[0-9]{36}$" }
+        - $ref: "#/components/schemas/CodecParts"
+    CodecParts:
       type: object
-      description: 传入 id 直接解码；否则按 7 段定宽数字字符串编码后解码
+      required: [region, time, source, carrier, category, subtype, metric]
+      not:
+        anyOf:
+          - required: [id]
+          - required: [ids]
       properties:
-        id: { type: string, pattern: "^[0-9]{36}$" }
         region: { type: string, pattern: "^[0-9]{12}$" }
         time: { type: string, pattern: "^[0-9]{14}$" }
         source: { type: string, pattern: "^[0-9]{3}$" }
@@ -569,8 +587,11 @@ components:
         subtype: { type: string }
         metric: { type: string }
     Geo:
+      allOf:
+        - $ref: "#/components/schemas/GeoFields"
+      unevaluatedProperties: false
+    GeoFields:
       type: object
-      additionalProperties: false
       properties:
         lon: { type: number, minimum: -180, maximum: 180 }
         lat: { type: number, minimum: -85, maximum: 85 }
@@ -599,8 +620,9 @@ components:
             - { type: "null" }
       description: desc 与 geo 至少提交一个
     GeoView:
+      unevaluatedProperties: false
       allOf:
-        - { $ref: "#/components/schemas/Geo" }
+        - { $ref: "#/components/schemas/GeoFields" }
         - type: object
           properties:
             simulated: { type: boolean }

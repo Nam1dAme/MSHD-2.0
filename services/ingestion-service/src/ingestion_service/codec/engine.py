@@ -12,9 +12,10 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from ingestion_service.batch_report.error_catalog import make_issue
 from standard_geo_service.admin_division.region_directory import find_region
 from standard_geo_service.coding_spec import rule_book
+
+from ingestion_service.batch_report.error_catalog import make_issue
 
 
 def encode(parts: dict[str, Any]) -> str:
@@ -31,7 +32,7 @@ def diagnose(code: Any, db: sqlite3.Connection) -> list[dict[str, str]]:
     """对编码做多级校验，返回全部发现的问题（空列表表示合法）。"""
     if not isinstance(code, str) or not re.fullmatch("[0-9]{36}", code):
         return [make_issue("E101")]
-    # 前 26 位确定一次地震事件；来源、载体与灾情码区分同一事件的不同报送。
+    # 地理码与时间只描述报送属性，跨来源的事件匹配规则由 Q02/Q04 确认。
     region, date_str, src, carrier = code[:12], code[12:26], code[26:29], code[29]
     cat, sub, metric = code[30], int(code[31:33]), int(code[33:])
     issues: list[dict[str, str]] = []

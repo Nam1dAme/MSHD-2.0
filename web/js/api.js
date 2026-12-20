@@ -41,7 +41,13 @@ export async function api(path, method = "GET", data, blob = false) {
     }
     throw Error("未提供有效访问令牌");
   }
-  if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || "请求失败 " + r.status);
+  if (!r.ok) {
+    // 严格导入失败时响应中仍有可回查的批次和诊断信息。
+    const details = await r.json().catch(() => null);
+    const error = new Error(details?.error || "请求失败 " + r.status);
+    error.details = details;
+    throw error;
+  }
   return blob ? r.blob() : r.json();
 }
 
