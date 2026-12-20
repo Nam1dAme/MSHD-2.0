@@ -26,6 +26,9 @@ jobs:
       - name: Run isolated backend test suite
         run: python -B tests/test_system.py
 
+      - name: Verify Waitress restarts with an isolated database
+        run: python -B tests/native_smoke.py
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -33,6 +36,6 @@ jobs:
 
       - name: Check frontend ES modules and test scripts syntax
         run: |
-          for f in static/js/*.js tests/*.cjs scripts/docs/figures.cjs; do
+          for f in web/js/*.js docs/ui/*.js tests/*.cjs scripts/docs/figures.cjs; do
             node --check "$f"
           done

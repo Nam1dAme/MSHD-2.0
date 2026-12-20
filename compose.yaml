@@ -1,0 +1,38 @@
+services:
+  app:
+    build: .
+    environment:
+      MSHD_HOST: 0.0.0.0
+      MSHD_PORT: "8066"
+      MSHD_TOKEN: ${MSHD_TOKEN:?Set MSHD_TOKEN to a random secret of at least 24 characters}
+      MSHD_DB: /var/lib/mshd/reports.db
+      MSHD_REGIONS_DB: /regions/regions.db
+    ports:
+      - "127.0.0.1:${MSHD_HTTP_PORT:-8080}:8066"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - records:/var/lib/mshd
+      - type: bind
+        source: ./data/regions.db
+        target: /regions/regions.db
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, sys, urllib.request;
+          response = urllib.request.urlopen('http://127.0.0.1:8066/api/health', timeout=3);
+          sys.exit(json.load(response).get('status') != 'ok')
+      interval: 5s
+      timeout: 5s
+      retries: 8
+      start_period: 10s
+
+volumes:
+  records:
