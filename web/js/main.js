@@ -127,6 +127,9 @@ function reset() {
 
 function setup() {
   $("mode").textContent = state.cfg.demo ? "模拟数据" : "正式库";
+  if (state.cfg.role === "viewer") {
+    for (const id of ["new", "add", "audit"]) $(id).hidden = true;
+  }
   renderCategories(apply);
 
   document.querySelectorAll("nav button").forEach((b) => {
@@ -154,16 +157,20 @@ function setup() {
   on("translate", () => openCodecTool(false, callbacks));
   on("audit", () => openAudit(callbacks));
   on("help", openHelp);
-  on("csv", () => $("export").click());
   on("mask", dismiss);
   on("reset", reset);
   on("refresh", () => load());
 
-  on("export", async () => {
-    const url = URL.createObjectURL(await api("export?" + state.filter, "GET", null, true));
-    download(url, "MSHD.csv");
+  const exportRecords = async (format) => {
+    const params = new URLSearchParams(state.filter);
+    params.set("format", format);
+    const url = URL.createObjectURL(await api("export?" + params, "GET", null, true));
+    download(url, "MSHD." + format);
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-  });
+  };
+  on("export", () => exportRecords("xlsx"));
+  on("xlsx", () => exportRecords("xlsx"));
+  on("csv", () => exportRecords("csv"));
 
   on("fold", () => {
     if (small()) {

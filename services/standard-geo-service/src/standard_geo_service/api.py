@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 
 from mshd_shared.config import regions_db_path
 from standard_geo_service.admin_division.region_directory import lookup_regions
@@ -18,6 +18,7 @@ def config():
         **BOOK,
         days=current_app.config["MSHD_DAYS"],
         demo=current_app.config["MSHD_DEMO"],
+        role=g.role,
     )
 
 

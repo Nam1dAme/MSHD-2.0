@@ -5,6 +5,7 @@ services:
       MSHD_HOST: 0.0.0.0
       MSHD_PORT: "8066"
       MSHD_TOKEN: ${MSHD_TOKEN:?Set MSHD_TOKEN to a random secret of at least 24 characters}
+      MSHD_VIEWER_TOKEN: ${MSHD_VIEWER_TOKEN:-}
       MSHD_DB: /var/lib/mshd/reports.db
       MSHD_REGIONS_DB: /regions/regions.db
     ports:

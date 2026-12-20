@@ -72,8 +72,26 @@ def lookup_regions(regions_uri: str, q: str) -> tuple[dict[str, Any], ...]:
 
 
 def find_region(db: sqlite3.Connection, code: str) -> tuple[str, str] | None:
-    """在挂载的只读区划库 geo 中按 12 位地理码读取省与完整地名。"""
+    """先查完整地名，再解析县级范围码（6 位县码后接 6 个零）。"""
     row = db.execute(
         "SELECT province,location FROM geo.regions WHERE code=?", (code,)
     ).fetchone()
-    return (row[0], row[1]) if row else None
+    if row:
+        return row[0], row[1]
+    if len(code) != 12 or not code.isascii() or not code.isdigit() or not code.endswith("000000"):
+        return None
+    prefix = code[:6]
+    if prefix.endswith("00"):
+        return None
+    labels = set()
+    for province, location in db.execute(
+        "SELECT province,location FROM geo.regions WHERE code>=? AND code<?",
+        (prefix, prefix + ":"),
+    ):
+        parts = location.split()
+        if len(parts) < 3 or parts[0] != province:
+            return None
+        labels.add((province, " ".join(parts[:3])))
+        if len(labels) > 1:
+            return None
+    return next(iter(labels), None)

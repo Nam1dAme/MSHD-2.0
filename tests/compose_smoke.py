@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "samples" / "632626200206202105220204001011302001.png"
 
 
-def request(port, path, token=None, *, expected=200, body=None, content_type=None):
+def request(port, path, token=None, *, expected=200, body=None, content_type=None, method=None):
     headers = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -20,7 +20,7 @@ def request(port, path, token=None, *, expected=200, body=None, content_type=Non
         headers["Content-Type"] = content_type
     conn = HTTPConnection("127.0.0.1", port, timeout=10)
     try:
-        conn.request("POST" if body else "GET", path, body=body, headers=headers)
+        conn.request(method or ("POST" if body else "GET"), path, body=body, headers=headers)
         with conn.getresponse() as response:
             if response.status != expected:
                 raise AssertionError(f"{path} expected {expected}, got {response.status}")
@@ -29,10 +29,13 @@ def request(port, path, token=None, *, expected=200, body=None, content_type=Non
         conn.close()
 
 
-def verify(port, token, *, initial):
+def verify(port, token, viewer_token, *, initial):
     if json.loads(request(port, "/api/health"))["status"] != "ok":
         raise AssertionError("Unhealthy application")
     request(port, "/api/config", expected=401)
+    if json.loads(request(port, "/api/config", viewer_token))["role"] != "viewer":
+        raise AssertionError("Viewer role was not loaded")
+    request(port, "/api/audit", viewer_token, expected=403)
     if json.loads(request(port, "/api/config", token))["demo"] is not False:
         raise AssertionError("Unexpected demo mode")
     if b"MSHD" not in request(port, "/") or b"centers" not in request(port, "/static/atlas.json"):
@@ -41,7 +44,7 @@ def verify(port, token, *, initial):
         if request(port, f"/static/{asset}") != (ROOT / "web" / asset).read_bytes():
             raise AssertionError(f"Unexpected web asset: {asset}")
     total = json.loads(request(port, "/api/reports", token))["summary"]["total"]
-    if total != (0 if initial else 1):
+    if total != 0:
         raise AssertionError(f"Unexpected record count {total}")
     if initial:
         boundary = secrets.token_hex(20)
@@ -56,15 +59,22 @@ def verify(port, token, *, initial):
         )
         content_type = f"multipart/form-data; boundary={boundary}"
         request(port, "/api/import", expected=401, body=body, content_type=content_type)
+        request(port, "/api/import", viewer_token, expected=403, body=body, content_type=content_type)
         reply = request(
             port, "/api/import", token, expected=201, body=body, content_type=content_type
         )
         if json.loads(reply)["inserted"] != 1:
             raise AssertionError("Fixture import failed")
-    if json.loads(request(port, f"/api/reports/{FIXTURE.stem}", token))["id"] != FIXTURE.stem:
-        raise AssertionError("Incorrect report ID")
-    if request(port, f"/api/files/{FIXTURE.stem}", token) != FIXTURE.read_bytes():
+        request(port, f"/api/reports/{FIXTURE.stem}", token, method="DELETE")
+    report = json.loads(request(port, f"/api/reports/{FIXTURE.stem}/history", viewer_token))
+    if report["current"]["id"] != FIXTURE.stem or report["current"]["status"] != "archived":
+        raise AssertionError("Archived record missing")
+    if report["version"] != 2 or report["history"][0]["reason"] != "archive":
+        raise AssertionError("Archive history missing")
+    if request(port, f"/api/files/{FIXTURE.stem}?status=archived", token) != FIXTURE.read_bytes():
         raise AssertionError("Attachment bytes changed")
+    if not request(port, "/api/export?format=xlsx&status=archived", viewer_token).startswith(b"PK"):
+        raise AssertionError("Viewer Excel export did not return an XLSX")
 
 
 def main():
@@ -75,8 +85,9 @@ def main():
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     token = secrets.token_urlsafe(32)
+    viewer_token = secrets.token_urlsafe(32)
     project = "mshd-check-" + secrets.token_hex(6)
-    env = dict(os.environ, MSHD_TOKEN=token, MSHD_HTTP_PORT=str(port))
+    env = dict(os.environ, MSHD_TOKEN=token, MSHD_VIEWER_TOKEN=viewer_token, MSHD_HTTP_PORT=str(port))
 
     def compose(*args):
         subprocess.run(
@@ -92,15 +103,15 @@ def main():
     try:
         compose("up", "-d", "--wait", "--wait-timeout", "90")
         compose("ps")
-        verify(port, token, initial=True)
-        print("PASS health, non-demo mode, auth, local map, import and original attachment")
+        verify(port, token, viewer_token, initial=True)
+        print("PASS health, admin/viewer, Excel export, local map, import, archive and original attachment")
         compose("restart", "app")
         compose("up", "-d", "--wait", "--wait-timeout", "90")
-        verify(port, token, initial=False)
-        print("PASS restart and attachment comparison")
+        verify(port, token, viewer_token, initial=False)
+        print("PASS restart and archive history and attachment comparison")
         compose("up", "-d", "--force-recreate", "--wait", "--wait-timeout", "90")
-        verify(port, token, initial=False)
-        print("PASS fresh container with persisted SQLite data and identical attachment")
+        verify(port, token, viewer_token, initial=False)
+        print("PASS fresh container with persisted archive history and identical attachment")
     finally:
         compose("down")
 

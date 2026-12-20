@@ -6,14 +6,15 @@ import sqlite3
 from datetime import date
 from typing import Any, Mapping
 
+from disaster_lifecycle_service.lifecycle_engine.history import parse_status
 from mshd_shared.schema import COLS
 from standard_geo_service.coding_spec.rule_book import BOOK
 
 
 def predicate(args: Mapping[str, Any]) -> tuple[str, list[Any]]:
     """为统计、分页与导出构造统一的参数化 WHERE 子句。"""
-    conditions = ["1=1"]
-    params: list[Any] = []
+    conditions = ["status=?"]
+    params: list[Any] = [parse_status(args.get("status", "active"))]
     for key, table in [
         ("source", "sources"),
         ("category", "categories"),
@@ -44,7 +45,7 @@ def predicate(args: Mapping[str, Any]) -> tuple[str, list[Any]]:
             params.append(parsed + end)
     if args.get("start") and args.get("end") and params[-1] < params[-2]:
         raise ValueError("起始日不能晚于结束日")
-    return " FROM reports WHERE " + " AND ".join(conditions), params
+    return " FROM reports_with_status WHERE " + " AND ".join(conditions), params
 
 
 def search(

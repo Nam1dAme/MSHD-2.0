@@ -11,14 +11,14 @@
 - [M0 首批任务与原型实测](docs/baseline/M0-HANDOVER.md) · [GitHub Issues](https://github.com/Nam1dAme/MSHD-2.0/issues) · [里程碑](https://github.com/Nam1dAme/MSHD-2.0/milestones) · [团队看板](https://github.com/users/Nam1dAme/projects/1/views/2)
 - [F01–F19 验收标准](docs/baseline/01-REQUIREMENTS.md) · [M0–M4 门禁](docs/baseline/04-TEAM-PLAN.md) · [公共契约评审](https://github.com/Nam1dAme/MSHD-2.0/issues/9)
 
-> **运行前请注意**　[原型快照](https://github.com/Nam1dAme/MSHD-2.0/tree/prototype-99880d1)的演示数据、地图影响半径、直接删除、过期清理和共享令牌仅供原型验证。正式样本须来自可追溯的官方资料。历史版本与归档、后端角色权限、Excel 导出和 Docker Compose 部署等仍须实现并验收。旧课程报告和截图只作历史参考。
+> **运行前请注意**　[原型快照](https://github.com/Nam1dAme/MSHD-2.0/tree/prototype-99880d1)的演示数据、地图影响半径和物理删除仅供原型验证。正式样本须来自可追溯的官方资料。旧课程报告和截图只作历史参考。
 
 ## 原型已有功能
 
 - **编码与解码**：内置全国五级行政区划（`data/regions.db`），支持把 36 位编码还原为具体地名、时间、来源和灾情指标，也可以按字段反向生成编码；`POST /api/codec/validate` 支持单条/批量校验并一次返回全部错误码与修复建议。
 - **多种方式录入**：支持单条文字录入、Excel / CSV 表格批量导入，以及按 36 位编码命名的图片、音频、视频等附件上传；上传支持 `on_error=continue` 部分成功（合法记录照常入库，错误行逐条隔离），并生成可查询、可下载（CSV/XLSX）的结构化错误报告（行号/文件名、错误码、原因、修复建议）。
 - **统计与地图展示**：按 5 大灾情类别筛选，提供趋势图、分类占比图、明细列表、附件预览，以及离线地图上的点位和影响半径展示。
-- **数据清理与导出**：按保存天数自动清理过期记录，保留操作记录，支持按筛选条件导出 CSV、数据库备份恢复及接口访问令牌。
+- **生命周期与导出**：按入库时间标记失效，可归档并查看历史版本。支持操作日志、按筛选条件导出 Excel 或 CSV、数据库备份恢复和管理员／只读访问令牌。
 
 ## 在本机验证原型
 
@@ -41,12 +41,14 @@ python -m pip install -r requirements.txt
 
 # 3. 二选一，优先用隔离演示库
 python -B -m mshd --demo   # 演示模式（自带 97 条模拟数据）
-python -B -m mshd          # 非演示库，启动即按保留天数清理旧记录
+python -B -m mshd          # 普通业务库，启动时检查到期记录
 ```
 
 若区划库校验报错，停止启动并反馈至 [B-02](https://github.com/Nam1dAme/MSHD-2.0/issues/5)。使用非演示模式前请备份已有数据库及媒体，或将 `MSHD_DB` 指向全新测试路径。`--demo` 固定使用 `data/demo.db`。
 
 启动后访问 `http://127.0.0.1:8066/`，按 `Ctrl+C` 停止。也可以直接运行 `scripts/launch/` 下的 `.cmd` 或 `.sh` 脚本。
+
+需要导入金川县三条已核验灾损时，可在普通服务中使用「录入数据 → 表格」，直接上传 [jinchuan-2008.csv](data/imports/jinchuan-2008.csv)，完成后搜索“金川县”。 [来源及待映射清单](docs/baseline/B-disaster-observation-import.md)
 
 ## 目录结构
 
@@ -59,7 +61,7 @@ MSHD-2.0/
 │   ├── standard-geo-service/        # 编码规范字典、五级行政区划只读检索
 │   ├── disaster-lifecycle-service/  # 灾情聚合根写入、时效淘汰、审计记录
 │   ├── situation-analytics-service/ # 五类专题检索、统计分组、地图点位聚合
-│   ├── open-distribution-service/   # CSV 导出（export_worker）
+│   ├── open-distribution-service/   # CSV 与 Excel 导出（export_worker）
 │   └── iam-audit-service/           # Bearer 访问令牌校验、全局审计日志
 ├── gateways/                # 南北向网关（单进程部署时作为装配与请求治理层）
 │   ├── internal-gateway/    # 应用工厂、CSRF/令牌校验、路由装配、静态资源与异常处理
@@ -82,8 +84,9 @@ MSHD-2.0/
 |---|---|---|
 | `MSHD_HOST` | `127.0.0.1` | 监听地址 |
 | `MSHD_PORT` | `8066` | 服务端口 |
-| `MSHD_DAYS` | `180` | 原型非演示库保留天数 |
-| `MSHD_TOKEN` | 空 | 接口访问令牌（非回环监听至少 24 字符） |
+| `MSHD_DAYS` | `180` | 正式库记录自入库起的有效天数 |
+| `MSHD_TOKEN` | 空 | 管理员令牌（非回环监听至少 24 字符） |
+| `MSHD_VIEWER_TOKEN` | 空 | 可选只读令牌，须与管理员令牌不同（非回环监听至少 24 字符） |
 | `MSHD_DB` | `data/reports.db` | 自定义业务库路径 |
 | `MSHD_REGIONS_DB` | `data/regions.db` | 自定义区划库路径 |
 | `MSHD_EXTRA_SOURCES` | 空 | 扩展来源码的 JSON 配置文件路径 |

@@ -19,7 +19,6 @@ from mshd_shared.schema import COLS
 __all__ = [
     "Conflict",
     "attachment",
-    "delete",
     "description",
     "get_geo",
     "get_record",
@@ -119,18 +118,21 @@ def insert_partial(
     return succeeded, errors
 
 
-def get_record(db: sqlite3.Connection, code: str) -> dict[str, Any] | None:
+def get_record(db: sqlite3.Connection, code: str, status: str | None = "active") -> dict[str, Any] | None:
     """读取单条报送详情及其空间位置。"""
-    row = db.execute("SELECT " + COLS + " FROM reports WHERE id=?", (code,)).fetchone()
-    if row is None:
+    row = db.execute(
+        f"SELECT {COLS},status FROM reports_with_status WHERE id=?", (code,)
+    ).fetchone()
+    if row is None or (status is not None and row["status"] != status):
         return None
     return {**dict(row), "geo": get_geo(db, code)}
 
 
-def attachment(db: sqlite3.Connection, code: str) -> sqlite3.Row | None:
+def attachment(db: sqlite3.Connection, code: str, status: str = "active") -> sqlite3.Row | None:
     """读取原始媒体字节、MIME 与扩展名。"""
     return db.execute(
-        "SELECT payload,mime,ext FROM reports WHERE id=? AND ext IS NOT NULL", (code,)
+        "SELECT payload,mime,ext FROM reports_with_status WHERE id=? AND status=? AND ext IS NOT NULL",
+        (code, status),
     ).fetchone()
 
 
@@ -140,11 +142,6 @@ def update_desc(db: sqlite3.Connection, code: str, desc: str | None) -> int:
         "UPDATE reports SET desc=COALESCE(?,desc) WHERE id=?",
         (desc, code),
     ).rowcount
-
-
-def delete(db: sqlite3.Connection, code: str) -> int:
-    """永久删除记录与附件。调用方控制事务。"""
-    return db.execute("DELETE FROM reports WHERE id=?", (code,)).rowcount
 
 
 def set_geo(

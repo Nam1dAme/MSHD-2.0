@@ -158,6 +158,11 @@
                 <label>地区<select name="province" aria-label="地区"></select></label
                 ><label>来源<select name="source" aria-label="来源"></select></label>
                 <label>载体<select name="carrier" aria-label="载体"></select></label>
+                <label>状态<select name="status">
+                  <option value="">有效</option>
+                  <option value="expired">失效</option>
+                  <option value="archived">归档</option>
+                </select></label>
                 <label>开始日期<input name="start" type="date" /></label
                 ><label>结束日期<input name="end" type="date" /></label>
                 <div class="row">
@@ -171,6 +176,7 @@
             <summary data-icon="export">导出数据</summary>
             <div class="inside">
               <p>导出全部匹配记录，包含其他页。</p>
+              <button id="xlsx" class="btn">下载 Excel</button>
               <button id="csv" class="btn">下载 CSV</button>
             </div>
           </details>

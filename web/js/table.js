@@ -40,6 +40,7 @@ export function renderChips() {
     source: state.cfg.sources,
     carrier: state.cfg.carriers,
     category: state.cfg.categories,
+    status: { expired: "失效", archived: "归档" },
   };
   const params = new URLSearchParams(state.filter);
   const values = [...params];

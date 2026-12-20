@@ -27,6 +27,7 @@ from flask import Flask  # noqa: E402
 from waitress import serve  # noqa: E402
 
 from disaster_lifecycle_service import SCHEMA_PATH as LIFECYCLE_SCHEMA  # noqa: E402
+from disaster_lifecycle_service import HISTORY_SCHEMA_PATH  # noqa: E402
 from disaster_lifecycle_service.lifecycle_engine.retention import expire  # noqa: E402
 from iam_audit_service import SCHEMA_PATH as AUDIT_SCHEMA  # noqa: E402
 from ingestion_service import SCHEMA_PATH as INGESTION_SCHEMA  # noqa: E402
@@ -40,6 +41,7 @@ def create_app(
     days: int = DEFAULT_RETENTION_DAYS,
     key: str = "",
     demo: bool = False,
+    viewer_key: str = "",
 ) -> Flask:
     """组装一套独立服务实例；数据库路径由调用方传入，便于测试完全隔离。"""
     if not 1 <= days <= 36500:
@@ -53,8 +55,10 @@ def create_app(
         MSHD_DEMO=demo,
     )
     app.json.ensure_ascii = False
-    init(path, (INGESTION_SCHEMA, LIFECYCLE_SCHEMA, AUDIT_SCHEMA))
-    install_middleware(app, path, key)
+    if viewer_key and (not key or viewer_key == key):
+        raise ValueError("只读令牌需要搭配不同的管理员令牌")
+    init(path, (INGESTION_SCHEMA, LIFECYCLE_SCHEMA, HISTORY_SCHEMA_PATH, AUDIT_SCHEMA))
+    install_middleware(app, path, key, viewer_key)
     register_routes(app)
     return app
 
@@ -92,12 +96,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     port = parse_int_env("MSHD_PORT", 8066)
     days = parse_int_env("MSHD_DAYS", DEFAULT_RETENTION_DAYS)
     key = os.getenv("MSHD_TOKEN", "")
+    viewer_key = os.getenv("MSHD_VIEWER_TOKEN", "")
     if host not in ("localhost", "127.0.0.1", "::1") and len(key) < 24:
         sys.exit("网络部署请设置至少 24 字符的 MSHD_TOKEN")
+    if host not in ("localhost", "127.0.0.1", "::1") and viewer_key and len(viewer_key) < 24:
+        sys.exit("网络部署请设置至少 24 字符的 MSHD_VIEWER_TOKEN")
 
     demo = "--demo" in args
     path = default_db_path(demo)
-    app = create_app(path, days, key, demo)
+    app = create_app(path, days, key, demo, viewer_key)
     if demo:
         from mshd import seed
 

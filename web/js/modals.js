@@ -90,18 +90,35 @@ function locationInput() {
 
 export async function openDetail(id, { onReload }) {
   const seq = ++detailSeq;
-  const r = await api("reports/" + id);
+  const path = "reports/" + id;
+  const status = new URLSearchParams(state.filter).get("status") || "active";
+  const suffix = "?status=" + status;
+  const r = await api(path + suffix);
   if (seq !== detailSeq) return;
+  const labels = { active: "有效", expired: "失效", archived: "归档" };
+  const canManage = state.cfg.role !== "viewer";
+  const editor = r.status === "active" && canManage ?
+    '<label>指标数据<textarea maxlength="2000" id="desc">' +
+    esc(r.desc) + "</textarea></label>" + geoForm(r.geo) :
+    '<p>指标数据：' + esc(r.desc) + "</p>";
   openBox(
     "灾情详情",
     info(r) +
-      '<div id="preview"></div><label>指标数据<textarea maxlength="2000" id="desc">' +
-      esc(r.desc) +
-      "</textarea></label>" +
-      geoForm(r.geo) +
-      '<div class="row"><button id="save" class="primary">保存修改</button><button class="danger" id="del">删除记录</button></div>',
+      '<p>状态：' + labels[r.status] + '</p><div id="preview"></div>' + editor +
+      '<div class="row"><button id="versions">历史版本</button>' +
+      (r.status === "active" && canManage ? '<button id="save" class="primary">保存修改</button>' : "") +
+      (r.status !== "archived" && canManage ? '<button class="danger" id="del">归档记录</button>' : "") +
+      '</div><div id="versionList"></div>',
   );
-  on(
+  on("versions", withLock($("versions"), async () => {
+    const result = await api(path + "/history");
+    if (seq !== detailSeq || !$("versionList")) return;
+    $("versionList").innerHTML = `<p>当前版本 v${result.version}</p>` +
+      result.history.map((v) =>
+        `<p>v${v.version} · ${labels[v.record.status]} · ${new Date(v.changed_at * 1000).toLocaleString("zh-CN")}</p><p>${esc(v.record.desc)}</p>`
+      ).join("");
+  }));
+  if ($("save")) on(
     "save",
     withLock($("save"), async () => {
       await api("reports/" + id, "PATCH", { desc: $("desc").value, ...locationInput() });
@@ -110,20 +127,20 @@ export async function openDetail(id, { onReload }) {
       toast("已保存");
     }),
   );
-  on(
+  if ($("del")) on(
     "del",
     withLock($("del"), async () => {
-      if (confirm("确认永久删除该记录及附件？")) {
+      if (confirm("确认归档该记录？归档后仍可通过状态筛选查看。")) {
         await api("reports/" + id, "DELETE");
         closeBox();
         await onReload();
-        toast("已删除");
+        toast("已归档");
       }
     }),
   );
   if (r.ext) {
     const preview = $("preview");
-    const blob = await api("files/" + id, "GET", null, true);
+    const blob = await api("files/" + id + suffix, "GET", null, true);
     if (seq !== detailSeq || !preview.isConnected || !$("modal").open) return;
     objectURL = URL.createObjectURL(blob);
     const tag = ["", "img", "audio", "video"][r.carrier];
@@ -286,10 +303,10 @@ export function openCodecTool(build = false, callbacks = {}) {
 
 export async function openAudit({ onReload }) {
   const rows = await api("audit");
-  const labels = { insert: "接入", patch: "修改", delete: "删除", expire: "过期清理" };
+  const labels = { insert: "接入", patch: "修改", archive: "归档", delete: "删除", expire: "旧版清理", mark_expired: "到期失效" };
   openBox(
     "管理日志",
-    `<p>按入库时间保留 ${state.cfg.days} 天。正式库在启动时和每 10 分钟清理一次，以下为最近 100 次变动。</p><div class="row"><button id="expire">清理到期数据</button></div>` +
+    `<p>有效期为入库后 ${state.cfg.days} 天。正式库在启动时及每 10 分钟检查到期记录。以下为最近 100 次变动。</p><div class="row"><button id="expire">标记到期失效</button></div>` +
       rows
         .map(
           (r) =>
@@ -300,11 +317,11 @@ export async function openAudit({ onReload }) {
   on(
     "expire",
     withLock($("expire"), async () => {
-      if (confirm("确认清理到期记录及附件？")) {
+      if (confirm("确认将到期记录标记为失效？")) {
         const r = await api("expire", "POST", { confirm: true });
         closeBox();
         await onReload();
-        toast("已清理 " + r.expired + " 条记录");
+        toast("已标记 " + r.expired + " 条失效记录");
       }
     }),
   );
@@ -313,6 +330,6 @@ export async function openAudit({ onReload }) {
 export function openHelp() {
   openBox(
     "使用说明",
-    `<p>左栏直接切换灾情类型。“全部灾情”保留其他条件，重置筛选可查看所有记录。</p><p>在灾情地图中点选位置，查看对应范围和最新报送。区县参考点只用于粗略定位。范围来自录入的半径，模拟数据仅供演示。</p><p>接入数据时可以上传表格和原件，也可在文字接入、详情中补录坐标。正式库与演示库分开保存，演练可使用 <code>python -m mshd --demo</code> 启动。</p><p>每 30 秒刷新。按入库时间保留 ${state.cfg.days} 天。</p><a href="/static/map-sources.txt" target="_blank">底图来源与使用说明</a>`,
+    `<p>左栏切换灾情类型。默认查看有效记录，使用状态筛选可查失效及归档记录。</p><p>在灾情地图中点选位置，查看对应范围和最新报送。区县参考点只用于粗略定位。范围来自录入的半径，模拟数据仅供演示。</p><p>接入数据时可以上传表格和原件，也可在文字接入、详情中补录坐标。正式库与演示库分开保存，演练可使用 <code>python -m mshd --demo</code> 启动。</p><p>每 30 秒刷新。记录有效期为入库后 ${state.cfg.days} 天。</p><a href="/static/map-sources.txt" target="_blank">底图来源与使用说明</a>`,
   );
 }

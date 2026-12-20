@@ -5,6 +5,7 @@ import io
 import os
 import sys
 import tempfile
+from contextlib import closing
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -14,11 +15,16 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
 from mshd import app, seed
 from disaster_lifecycle_service.lifecycle_engine.retention import expire
+from disaster_lifecycle_service import SCHEMA_PATH as LIFECYCLE_SCHEMA
+from disaster_lifecycle_service.domain_aggregate.disaster_record import insert
+from iam_audit_service import SCHEMA_PATH as AUDIT_SCHEMA
+from ingestion_service import SCHEMA_PATH as INGESTION_SCHEMA
 from ingestion_service import codec
 from mshd.seed import SAMPLE, SAMPLES
-from mshd_shared.database import connect
+from mshd_shared.database import connect, init
 from situation_analytics_service.topic_search.query import search
 from werkzeug.datastructures import MultiDict
+from openpyxl import load_workbook
 
 
 class System(unittest.TestCase):
@@ -42,6 +48,21 @@ class System(unittest.TestCase):
                 + [("file", (io.BytesIO(f.read_bytes()), f.name)) for f in files]
             ),
         )
+
+    def test_county_scope_does_not_resolve_to_a_village(self):
+        for prefix, expected in (
+            ("513221", "四川省 阿坝藏族羌族自治州 汶川县"),
+            ("632626", "青海省 果洛藏族自治州 玛多县"),
+        ):
+            with self.subTest(prefix=prefix):
+                code = prefix + "000000" + SAMPLE[12:]
+                response = self.c.post("/api/codec/validate", json={"id": code})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json["decoded"]["location"], expected)
+        for region in ("632626200000", "632600000000", "999999000000"):
+            with self.subTest(region=region):
+                result = self.c.post("/api/codec/validate", json={"id": region + SAMPLE[12:]})
+                self.assertFalse(result.json["valid"])
 
     def test_01_example(self):
         r = self.c.post("/api/codec", json={"id": SAMPLE}).json
@@ -128,15 +149,47 @@ class System(unittest.TestCase):
         self.assertEqual(self.c.get(url).json["desc"], "修订")
         self.assertEqual(self.c.delete(url).status_code, 200)
         self.assertEqual(self.c.get(url).status_code, 404)
+        revisions = self.c.get(url + "/history").json
+        self.assertEqual(revisions["version"], 3)
+        self.assertEqual(revisions["current"]["status"], "archived")
+        self.assertEqual(
+            [(item["reason"], item["record"]["desc"]) for item in revisions["history"]],
+            [("patch", "面积"), ("archive", "修订")],
+        )
+        self.assertEqual(self.c.get(url + "?status=archived").json["desc"], "修订")
+        self.assertEqual(self.c.get("/api/reports").json["summary"]["total"], 0)
+        self.assertEqual(self.c.get("/api/reports?status=archived").json["summary"]["total"], 1)
+        self.assertEqual(self.c.delete(url).json, {"deleted": 1})
         self.assertEqual(
             [r["action"] for r in self.c.get("/api/audit").json],
-            ["delete", "patch", "insert"],
+            ["archive", "patch", "insert"],
         )
 
     def test_06_sheets(self):
         self.assertEqual(self.upload(SAMPLES / "import.xlsx").json["inserted"], 3)
         self.assertEqual(self.upload(SAMPLES / "qinghai.csv").json["inserted"], 1)
         self.assertEqual(self.c.get("/api/reports").json["summary"]["events"], 2)
+
+    def test_legacy_database_keeps_records_and_gains_history(self):
+        path = self.path.with_name("legacy.db")
+        init(path, (INGESTION_SCHEMA, LIFECYCLE_SCHEMA, AUDIT_SCHEMA))
+        with closing(connect(path)) as db:
+            insert(db, [{"id": SAMPLE, "desc": "旧数据库原值"}])
+        client = app.create_app(path).test_client()
+        url = "/api/reports/" + SAMPLE
+        self.assertEqual(client.get(url + "/history").json["version"], 1)
+        self.assertEqual(client.patch(url, json={"desc": "旧数据库原值"}).status_code, 200)
+        self.assertEqual(client.patch(url, json={"desc": "回滚", "geo": {}}).status_code, 400)
+        self.assertEqual(client.get(url + "/history").json["version"], 1)
+        self.assertEqual(client.patch(url, json={"desc": "新版本"}).status_code, 200)
+        source_variant = SAMPLE[:26] + "100" + SAMPLE[29:]
+        self.assertEqual(client.post("/api/reports", json={"id": source_variant, "desc": "另一来源夹具"}).status_code, 201)
+        restarted = app.create_app(path).test_client()
+        history = restarted.get(url + "/history").json
+        self.assertEqual(history["current"]["desc"], "新版本")
+        self.assertEqual(history["history"][0]["record"]["desc"], "旧数据库原值")
+        self.assertEqual(restarted.get("/api/reports?source=100").json["items"][0]["id"], source_variant)
+        self.assertEqual(restarted.get("/api/reports").json["summary"]["total"], 2)
 
     # 首行合法时再让第二行失败，才能验证整个事务确实回滚。
     def test_07_rollback(self):
@@ -161,6 +214,8 @@ class System(unittest.TestCase):
             self.assertEqual(res.data, f.read_bytes())
             self.c.delete("/api/reports/" + f.stem)
             self.assertEqual(self.c.get("/api/files/" + f.stem).status_code, 404)
+            with self.c.get("/api/files/" + f.stem + "?status=archived") as archived:
+                self.assertEqual(archived.data, f.read_bytes())
 
     def test_09_format(self):
         for ext, data in [("png", b"bad"), ("mp3", b"ID3"), ("exe", b"bad")]:
@@ -218,6 +273,14 @@ class System(unittest.TestCase):
         rows = list(csv.DictReader(io.StringIO(data)))
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["id"], rows[0]["desc"]), (SAMPLE, "'=1+1"))
+        with self.c.get("/api/export?format=xlsx&province=青海省&size=1") as response:
+            self.assertEqual(response.mimetype, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            book = load_workbook(io.BytesIO(response.data))
+        rows = list(book.active.rows)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([(cell.value, cell.data_type) for cell in rows[1][:2]],
+                         [(SAMPLE, "s"), ("=1+1", "s")])
+        self.assertEqual(self.c.get("/api/export?format=pdf").status_code, 400)
 
     # 固定时钟分别检查到期前一秒和恰好到期时的结果。
     def test_12_retention(self):
@@ -234,6 +297,35 @@ class System(unittest.TestCase):
                 self.c.post("/api/expire", json={"confirm": True}).json["expired"], 3
             )
             self.assertEqual(self.c.get("/api/reports/" + SAMPLE).status_code, 200)
+            self.assertEqual(self.c.post("/api/expire", json={"confirm": True}).json["expired"], 0)
+            expired = self.c.get("/api/reports?status=expired").json["items"]
+            self.assertEqual(len(expired), 3)
+            url = "/api/reports/" + expired[0]["id"]
+            self.assertEqual(self.c.patch(url, json={"desc": "失效后修改"}).status_code, 404)
+            self.assertEqual(self.c.delete(url).status_code, 200)
+            reopened = app.create_app(self.path, 2).test_client().get(url + "/history").json
+            self.assertEqual(reopened["current"]["status"], "archived")
+            self.assertEqual([v["reason"] for v in reopened["history"]], ["expire", "archive"])
+            self.assertEqual(self.c.get("/api/reports?status=typo").status_code, 400)
+
+    def test_viewer_can_query_and_export_but_cannot_manage(self):
+        client = app.create_app(self.path, key="admin-test", viewer_key="viewer-test").test_client()
+        viewer = {"Authorization": "Bearer viewer-test"}
+        admin = {"Authorization": "Bearer admin-test"}
+        self.assertEqual(client.get("/api/reports").status_code, 401)
+        self.assertEqual(client.get("/api/config", headers=viewer).json["role"], "viewer")
+        self.assertEqual(client.get("/api/reports", headers=viewer).status_code, 200)
+        self.assertEqual(client.get("/api/export?format=xlsx", headers=viewer).status_code, 200)
+        self.assertEqual(client.post("/api/codec", json={"id": SAMPLE}, headers=viewer).status_code, 200)
+        for method, path in (
+            ("POST", "/api/reports"), ("PATCH", "/api/reports/" + SAMPLE),
+            ("DELETE", "/api/reports/" + SAMPLE), ("POST", "/api/import"),
+            ("POST", "/api/expire"), ("GET", "/api/audit"),
+            ("GET", "/api/import/batches"),
+        ):
+            self.assertEqual(client.open(path, method=method, headers=viewer).status_code, 403)
+        self.assertEqual(client.post("/api/reports", headers=admin, json={"id": SAMPLE, "desc": "夹具"}).status_code, 201)
+        self.assertEqual(client.get("/api/audit", headers=admin).json[0]["action"], "insert")
 
     def test_13_auth(self):
         c = app.create_app(self.path, key="test-key").test_client()
@@ -326,7 +418,8 @@ class System(unittest.TestCase):
         self.c.delete(url)
         db = connect(self.path)
         self.addCleanup(db.close)
-        self.assertEqual(db.execute("SELECT count(*) FROM report_geo").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT count(*) FROM report_geo").fetchone()[0], 1)
+        self.assertEqual(self.c.get(url + "?status=archived").json["geo"]["lon"], geo["lon"])
 
     def test_18_map_groups(self):
         seed.load(self.path)
@@ -343,7 +436,8 @@ class System(unittest.TestCase):
         self.addCleanup(db.close)
         with patch("mshd_shared.clock.time.time", return_value=4_000_000_000):
             self.assertEqual(expire(db, 2), 97)
-        self.assertEqual(db.execute("SELECT count(*) FROM report_geo").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT count(*) FROM report_geo").fetchone()[0], 97)
+        self.assertEqual(self.c.get("/api/reports").json["summary"]["total"], 0)
 
     def test_19_regressions(self):
         # 1. 兼容需求文档示例表头 id,description 以及 GB18030 编码与尾随空行。
@@ -354,7 +448,8 @@ class System(unittest.TestCase):
 
         # 2. DELETE 返回 deleted=1；415 与错误参数返回中文 JSON；负数值导出不被误转义。
         self.assertEqual(self.c.delete("/api/reports/" + SAMPLE).json, {"deleted": 1})
-        self.assertEqual(self.add(value="-5 °C").status_code, 201)
+        self.assertEqual(self.add(value="-5 °C").status_code, 409)
+        self.assertEqual(self.add(code=SAMPLE[:26] + "100" + SAMPLE[29:], value="-5 °C").status_code, 201)
         csv_out = self.c.get("/api/export").data.decode("utf-8-sig")
         self.assertIn("-5 °C", csv_out)
         self.assertNotIn("'-5 °C", csv_out)

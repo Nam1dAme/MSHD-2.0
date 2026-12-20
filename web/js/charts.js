@@ -40,7 +40,7 @@ export function plot() {
 export function renderCharts(d) {
   const s = d.summary;
   const nums = [s.total, s.events, s.provinces, s.files];
-  const labels = ["灾情记录", "地震事件", "涉及省级区域", "附件数量"];
+  const labels = ["灾情记录", "地区与震发时间组合", "涉及省级区域", "附件数量"];
   const values = d.days.map((a) => a.n);
   const maxVal = Math.max(...values, 1);
   const x = values
