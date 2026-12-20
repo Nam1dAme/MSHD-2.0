@@ -29,7 +29,7 @@
 
 ## 普通导入与查询
 
-[三条正式导入记录](../../data/imports/jinchuan-2008.csv)使用标准 `id,description` 表头。普通服务启动后，可通过网页「录入数据 → 表格」直接上传，也可用 `POST /api/import` 提交表格批次。保持 CSV 原样上传，以保存 36 位编码。普通灾情列表搜索“金川县”，详情包含来源、原始单位、作报告日期、网页发布日期和统计截至缺失标记。使用独立 Docker 卷或其他 SQLite 路径的实例可上传同一文件。
+[三条正式导入记录](../../data/imports/jinchuan-2008.csv)使用标准 `id,description` 表头。普通服务启动后，可通过网页「接入数据 → 导入表格」直接上传，也可用 `POST /api/import` 提交表格批次。保持 CSV 原样上传，以保存 36 位编码。普通灾情列表搜索“金川县”，详情包含来源、原始单位、作报告日期、网页发布日期和统计截至缺失标记。使用独立 Docker 卷或其他 SQLite 路径的实例可上传同一文件。
 
 本机默认业务库 `data/reports.db` 已通过普通 Waitress 服务实际导入。批次 `imp_280b86dec33a` 返回 HTTP 201，写入 3 条，失败 0 条。关闭并以普通模式重启后，搜索金川县仍返回 3 条，逐条详情与导入文件一致。默认库由 Git 忽略，源码中的 CSV 可用于其他实例。独立库复测重复上传返回 HTTP 409，记录仍只有 3 条。
 
@@ -37,7 +37,7 @@
 
 在项目根目录用虚拟环境中的 Python 执行 `python -B scripts/launch/present.py`。脚本先从本地原文制作待映射清单及正式导入 Excel 和 CSV，用现有 API 检查地理、编码和导入数，然后重开隔离 SQLite 核对详情及筛选后的 CSV / Excel。使用 `--check` 可只做前置验证。输出目录为终端打印的 `tmp/mshd-presentation-*`。其中 `input/observation-review.csv` 包含 31 条，`input/unmapped-observations.csv` 包含 28 条，`input/observation-manifest.json` 包含 3 条入库来源清单，`verification.json` 记录批次和复查结果。
 
-演示时使用“灾损观察”筛出新增三条。主页的地区与震发时间组合使用既有统计口径，汶川县和金川县构成同一地震的两组地区记录。T02-07／08 保存原文、观察清单和导入结果，T04-09 截取金川县详情，T05-03 保存验证 JSON。
+演示时使用“灾损观察”筛出新增三条。汶川县的主震信息和金川县的灾损观察属于同一次地震。T02-07／08 保存原文、观察清单和导入结果，T04-09 截取金川县详情，T05-03 保存验证 JSON。
 
 实际验收通过 31 项后端测试。Waitress 与 Edge 验证首页 9 条、汶川筛选 6 条、玛多筛选 3 条，以及新增灾损筛选 3 条。金川县遇难记录的详情、来源与时点通过校对，筛选后的 Excel 成功下载。截图位于 `tmp/m2-observation-detail.png`，运行日志在 `tmp/disaster-observation-demo.out`。
 

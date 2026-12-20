@@ -1,53 +1,48 @@
 # M3 · 成员 B 数据质量与系统验证
 
-范围为 B-10，覆盖 F01、F04、F06–F08、F16–F18 的当前实现。基线为 `B-cyc@fd900b9` 加本地 M1 真实文字改动和本轮验证脚本。样本为 `m1-catalog-v1`，源文件哈希见 M1 清单。Windows、Python 3.15.1、Node 24.15.0、本地 Waitress 和独立 SQLite。本记录仅覆盖当前实现和实际样本。
+2026-12-20 在 Windows x64 复测成员 B 的 B-10。验证代码为 `B-cyc@4c27340`，已合入 `main@6f10f14` 的新版工作台和接入修复。环境使用 Python 3.15.1、Node 24.15.0、Playwright 及本机 Edge、Waitress、SQLite 和 Docker Linux 引擎 29.7.2。涉及 F01、F04、F06–F12、F14、F16–F19 的现有功能。
 
-| 验证项 | 结果 |
-|---|---|
-| 原始目录质量 | 汶川 740 行、玛多 61 行，合计 801 个不同的 USGS 事件 ID。全部时间可按 UTC 读取，经纬度可解析且在合法范围内 |
-| 真实数据导入 | 两次主震的时间、震级和深度共 6 条。核对清单的源文件哈希及真实数据标记。第一次导入 HTTP 201，重复导入 HTTP 409 |
-| 权限、备份与恢复 | 无令牌查询 HTTP 401。在线备份与恢复副本均通过 SQLite 完整性检查。恢复后两事件分别查回 3 条，6 条详情与原库完全一致，来源、批次可查。向已存在的目标恢复被拒绝 |
-| 后端回归与覆盖率 | 29 项通过。应用及服务共 1,071 条可执行语句，覆盖 978 条，行覆盖率约 91% |
-| 进程重启 | 启动 3 个独立 Waitress 进程复用同一隔离库。健康、鉴权、报送 ID 和测试附件字节验证通过 |
-| Windows Docker Desktop | 启动 Desktop 后 Linux 引擎 29.7.2 可连接。隔离 Compose 项目构建、健康、鉴权、非演示模式、离线底图和夹具导入通过。重启并强制重建后，报送 ID 与原始附件字节一致 |
-| 浏览器回归 | Playwright 1.66.0 在 Edge 运行 workflow 和 map 两组，均通过。测试覆盖 Excel 和媒体夹具导入、编辑、导出、删除、组合筛选、地图、空状态和窄屏 |
+## 数据质量
 
-## 回环性能
+| 数据 | 汶川 | 玛多 | 验证结果 |
+|---|---:|---:|---|
+| USGS 目录原始行 | 740 | 61 | 801 个不同的目录 ID，UTC 时间与经纬度均可解析，原始文件哈希一致 |
+| 主震文字业务记录 | 3 | 3 | 主震时间、震级、深度共六条，复核来源和原值 |
+| 已核验灾损 | 19 | 12 | 7 份来源共 31 条，回跑提取和映射 |
+| 可导入灾损 | 3 | 0 | 金川县三条，本机普通业务批次 `imp_280b86dec33a`，来源、原始单位与统计截至缺失标记保真 |
+| 待映射灾损 | 16 | 12 | 28 条保持原值、单位、来源及未入库原因 |
+| 两事件验证库记录 | 6 | 3 | 9 条均为真实业务记录 |
 
-已有性能脚本使用独立的 97 条演示报送，8 并发，每组 200 次请求。总计 600 次请求、0 错误。性能数字覆盖本机原型查询，尚无正式部署或更大数据规模性能结论。
+软件多媒体回归使用仓库独立夹具。汶川本地 MP3 和 MP4 已完成浏览器起播验证，玛多独立音频和视频仍各为 0。两地真实多媒体仍受授权及业务映射范围限制。 [逐条核对报告](B-disaster-observation-import.md)
 
-| 场景 | 平均延迟 | P95 | 峰值延迟 | 请求每秒 |
+## 实测验收
+
+| 验证项 | 结果 | 本地证据 |
+|---|---|---|
+| T05-03/04 后端和异常 | 35 项全部通过，覆盖区划、SQLite 升级、查询、行级错误、空值、重复、角色、日期边界、归档和 Excel。导入失败注入触发预期回滚 | `tmp/m3-final-backend.log` |
+| T05-03 OpenAPI | 17/17 项通过。首次核对旧契约仅 10/17，汇入 #3 的候选修正后回归通过 | `tmp/m3-final-openapi.log` |
+| T02-09、T06-05 真实数据兼容 | 真实验证库备份恢复后详情逐条一致 9/9，保留两批导入、金川县 Excel 文本编码及 401/403/409。独立附件夹具的归档历史、操作日志和原始字节恢复一致。目标已存在时拒绝恢复覆盖 | `tmp/m3-data-smoke.json` |
+| T06-05 普通库恢复 | 使用默认 `data/reports.db` 生成备份并恢复到新副本。完整性检查通过，原批次可查，金川县 3 条详情与标准 CSV 完全一致 | `tmp/m3-normal-backup-ado_0rm8/verification.json` |
+| T06-05 原生进程 | 3 次启动普通 Waitress 并复用隔离库，角色、导出、归档历史与附件持续可查 | `tmp/m3-final-native.log` |
+| T06-03/05 本机 Docker | 最终镜像构建、健康、角色、Excel、离线资产与归档通过。重启及强制重建后，历史和附件字节一致，测试容器与网络已移除 | `tmp/m3-final-compose.log` |
+| T04-08/09 浏览器链路 | Edge 通过新版工作台、导入结果与错误报告、档案、地图离线、窄屏、修订、归档和导出。读取实际普通库恢复副本时，只读角色可查看金川县详情、来源和下载 Excel，管理和保存控件未出现 | `tmp/m3-final-workflow.log`、`tmp/m3-final-map.log`、`tmp/m3-final-viewer.log` |
+| T05-06 集成缺陷 | 普通进程测试复用 Compose 校验函数时补齐只读令牌参数。档案初次回归未匹配默认详情 URL，恢复有效记录原路径后，迟到响应、附件重试、自动刷新均通过 | `4c27340`、`tmp/m3-final-native.log`、`tmp/m3-final-map.log` |
+| T05-07 覆盖率 | 应用及服务 1,162 条可执行语句，覆盖 1,066 条，行覆盖率 91.74% | `tmp/m3-final-coverage.json` |
+
+## T05-07 回环性能
+
+使用独立 97 条夹具和真实 Waitress。每组 200 次、8 并发，合计 600 次、0 失败。三个场景均低于脚本阈值 P95 500 ms。以下是回环、小样本结果。
+
+| 场景 | 平均延迟 | P95 | 最大延迟 | 请求每秒 |
 |---|---:|---:|---:|---:|
-| 列表与统计 | 36.07 ms | 49.76 ms | 72.88 ms | 218.78 |
-| 组合查询 | 34.85 ms | 43.75 ms | 75.75 ms | 226.45 |
-| 单条详情 | 46.14 ms | 64.72 ms | 78.97 ms | 170.05 |
+| 列表与统计 | 40.87 ms | 52.00 ms | 81.68 ms | 193.00 |
+| 组合查询 | 40.02 ms | 58.97 ms | 82.59 ms | 196.50 |
+| 单条详情 | 45.11 ms | 67.56 ms | 84.97 ms | 174.95 |
 
-## 复现命令和证据
+逐请求结果为 `tmp/m3-final-perf.json`。T04-08 夹具历史和归档截图、T04-09 真实只读来源截图在 `tmp/m3-final-evidence/`。完整性能、备份及截图资料保留本地。
 
-- `python -B tests/m3_data_smoke.py`，结果写入 `tmp/m3-data-smoke.json`。依赖本地 M1 导入 Excel、来源清单和两份原始目录。脚本在临时目录创建业务库、备份及恢复副本。
-- `python -B tests/perf.py`，逐请求结果在 `tmp/perf.json`。执行 `python -B tests/native_smoke.py` 验证独立进程和附件持久化。
-- `python -B tests/compose_smoke.py`，完整日志为 `tmp/m3-compose-smoke.log`。隔离项目仅监听本机回环，结束后停止并移除测试容器和网络。
-- 设置 `PLAYWRIGHT_CHANNEL=msedge` 后，执行 `python -B tests/workflow.py` 和 `python -B tests/map_ui.py`。
-- `python -B -m coverage run --source=mshd,services,gateways,libs -m unittest discover -s tests -p 'test_*.py'`，详细覆盖率为 `tmp/m3-coverage.json`。导入失败注入用例会产生日志，回滚断言通过。
-- 素材按 T02-09 保留数据质量结果，按 T05-03/04/07 保存集成、失败回滚及性能覆盖率结果，按 T06-05 保存重启和恢复结果。
+## 复现与交付边界
 
-本机 Compose 配置和容器冒烟验证通过。正式备份演练与 RC 发版仍待项目级验收。31 条灾损观察继续作为待映射素材。本报告中的性能和覆盖率为变更前基线。成员 B 后续历史版本、归档、只读角色和 Excel 的回归见 [M2 收尾记录](B-M2-closeout.md)。
-
-## T06-04 跨电脑 LAN 验收准备
-
-现场检查时主机 WLAN IPv4 为 `10.21.208.9/17`，Windows 网络配置文件为 Public。Docker Linux 引擎 29.7.2 可用。项目的默认端口绑定是回环地址。临时覆盖文件 `tmp/m3-lan-check/compose.lan.yaml` 已通过 Compose 配置解析，只生成指定主机地址的 `18066 → 8066/tcp` 映射。该检查只解析配置，尚未在当前 WLAN 发布端口或修改防火墙。按用户决定，T06-04 延期，优先完成[本机可汇报、可演示流程](B-project-presentation.md)。
-
-1. 主机与另一台电脑接入同一个可信热点或受控局域网；分别用 `ipconfig` 记录实际物理网卡 IPv4。用新地址启动隔离项目 `mshd-m3-lan`，绑定主机物理网卡 IP 的 TCP 18066，使用独立 SQLite 卷和临时令牌。若需要防火墙放行，范围限于该端口、主机地址及指定客户端 IP。
-2. 主机关闭 IDE 后，第二台电脑在 PowerShell 执行以下命令，并从浏览器打开同一主页地址：
-
-   ```powershell
-   $base = 'http://<主机IPv4>:18066'
-   Test-NetConnection <主机IPv4> -Port 18066
-   curl.exe -sS --max-time 8 -i "$base/api/health"
-   curl.exe -sS --max-time 8 -o NUL -w "%{http_code}\n" "$base/"
-   curl.exe -sS --max-time 8 -o NUL -w "%{http_code}\n" "$base/api/reports"
-   ```
-
-3. 通过条件为 TCP 可达、健康接口 HTTP 200 且状态为 `ok`、浏览器主页可打开、匿名报送查询 HTTP 401。保留第二台电脑发出的命令结果和浏览器截图，记录网络类型、主机与测试机、时间和提交版本，截图隐藏凭据。超时应结合主机自测、客户端 IP、防火墙及无线客户端隔离判别。测试后停止隔离项目并移除临时防火墙规则，保留测试卷。
-
-PR 草案：验证两次地震首批真实文字数据的导入、鉴权、重复处理和备份恢复，并记录性能、覆盖率与部署验收缺口。
+- 后端用项目虚拟环境执行 `python -B -m unittest discover -s tests -p 'test_*.py'`。覆盖率执行 `python -B -m coverage run --source=mshd,services,gateways,libs -m unittest discover -s tests -p 'test_*.py'`。契约执行 `python -B tests/check_openapi.py contracts/openapi.yaml`，需要临时的 PyYAML、jsonschema。
+- 真实数据回归执行 `python -B tests/m3_data_smoke.py`，依赖本地保存的 USGS 与七份灾损原文，使用临时库。独立进程、Docker、性能分别执行 `tests/native_smoke.py`、`tests/compose_smoke.py`、`tests/perf.py`。Edge 设置 `PLAYWRIGHT_CHANNEL=msedge` 后运行 `tests/workflow.py` 及 `tests/map_ui.py`。
+- T06-04 跨电脑 LAN 按用户安排延期。当前验收在本机回环和独立 Docker 测试项目执行，LAN 独立客户端与正式团队 RC 发布未验收。统一 PR 用于跨成员评审，公共接口与 SQLite 迁移须在合并前完成评审。
