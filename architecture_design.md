@@ -4,6 +4,26 @@
 
 ---
 
+MSHD-2.0/
+├── contracts/        # 事件 Schema / OpenAPI / 编码规则契约（唯一事实源）
+├── services/         # 6 大 DDD 限界上下文，与架构文档一一对应
+│   ├── ingestion-service/            # 1 接入与解码
+│   ├── standard-geo-service/         # 2 编码标准与空间基准
+│   ├── disaster-lifecycle-service/   # 3 灾情全周期治理
+│   ├── situation-analytics-service/  # 4 态势感知与空间可视化
+│   ├── open-distribution-service/    # 5 开放共享与分发
+│   └── iam-audit-service/            # 6 身份权限与全局审计
+├── gateways/         # internal-gateway（内部） + open-gateway（外部）
+├── web/              # 应急指挥可视化门户（专题/大屏/GIS）
+├── libs/             # contracts 生成物、可观测性、鉴权客户端、testkit
+├── data/             # 只读权威基准：standards / divisions / geo / samples
+├── infra/            # compose、kafka、postgres、对象存储桶、监控
+├── scripts/          # 初始化、契约代码生成、读模型重建、死信重放
+├── tests/            # contract / e2e / performance / resilience
+└── docs/             # architecture、adr、runbooks、onboarding
+
+---
+
 ## 一、从需求文档提炼出的 6 大核心业务驱动力（Architectural Drivers）
 
 重读项目需求文档，MSHD2.0 绝不是一个简单的“文件上传增删改查后台”，其真实的业务驱动力如下：
@@ -326,3 +346,7 @@ sequenceDiagram
 | **4. `situation-analytics-service`** | 五类专题检索、大屏多维统计、GIS空间聚合、实时态势推送 | `event_projector`, `spatial_query`, `topic_search`, `realtime_push` | **CQRS 事件投影器 + 空间索引仓储 + WebSocket/SSE 发布订阅** | 纯高并发读与实时推送场景，读写分离投影比在事务库上硬跑 `JOIN` 快一个数量级 |
 | **5. `open-distribution-service`** | 外部系统数据请求接口、多格式流式导出、Webhook订阅推送 | `acl_translator`, `guard_chain`, `export_worker`, `webhook_dispatcher` | **防腐层（ACL）+ 责任链拦截 + 导出策略模式** | 对外契约需长期稳定且防外部流量冲击，防腐层+责任链是边界治理最优解 |
 | **6. `iam-audit-service`** | 认证授权、行政区划数据权限、全链路不可篡改审计 | `auth_token`, `policy_rbac`, `audit_collector` | **经典三层架构 + 异步事件追加写（Append-Only）** | 安全基础域逻辑固定，拒绝花哨微内核，越简单直接越不容易出安全漏洞 |
+
+
+
+
