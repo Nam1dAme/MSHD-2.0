@@ -18,7 +18,7 @@ from waitress import create_server  # noqa: E402
 
 def run(script):
     (root / "tmp").mkdir(exist_ok=True)
-    # 浏览器会执行真实写入和删除，所有操作都指向本次临时库。
+    # 浏览器会执行写入和归档，所有操作都指向本次临时库。
     with tempfile.TemporaryDirectory(dir=root / "tmp") as td:
         srv = create_server(app.create_app(Path(td) / "ui.db"), host="127.0.0.1", port=0)
         t = Thread(target=srv.run, daemon=True)

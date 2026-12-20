@@ -6,6 +6,11 @@ import functools
 import sqlite3
 from typing import Any
 
+VERIFIED_PREFECTURES = {
+    "610700000000": ("陕西省", "汉中市", ()),
+    "632600000000": ("青海省", "果洛藏族自治州", ("果洛州",)),
+}
+
 
 @functools.lru_cache(maxsize=4)
 def _load_province_prefixes(regions_uri: str) -> tuple[tuple[str, str], ...]:
@@ -26,6 +31,12 @@ def lookup_regions(regions_uri: str, q: str) -> tuple[dict[str, Any], ...]:
     db = sqlite3.connect(regions_uri, uri=True)
     db.row_factory = sqlite3.Row
     try:
+        compact = q.replace(" ", "")
+        for code, (province, prefecture, aliases) in VERIFIED_PREFECTURES.items():
+            if compact in (code, code[:6], prefecture, province + prefecture, *aliases):
+                label = _find_range(db, "regions", code[:4], 2)
+                if label == (province, f"{province} {prefecture}"):
+                    return (dict(code=code, province=province, location=label[1]),)
         if q.isascii() and q.isdigit():
             rs = db.execute(
                 "SELECT * FROM regions WHERE code>=? AND code<? LIMIT 30",
@@ -33,7 +44,6 @@ def lookup_regions(regions_uri: str, q: str) -> tuple[dict[str, Any], ...]:
             )
             return tuple(dict(r) for r in rs)
 
-        compact = q.replace(" ", "")
         tokens = [t for t in q.split() if t]
         prefixes = _load_province_prefixes(regions_uri)
         matched_prov = next(
@@ -72,8 +82,36 @@ def lookup_regions(regions_uri: str, q: str) -> tuple[dict[str, Any], ...]:
 
 
 def find_region(db: sqlite3.Connection, code: str) -> tuple[str, str] | None:
-    """在挂载的只读区划库 geo 中按 12 位地理码读取省与完整地名。"""
+    """先精确匹配，再解析有区划依据的市州或县级范围。"""
     row = db.execute(
         "SELECT province,location FROM geo.regions WHERE code=?", (code,)
     ).fetchone()
-    return (row[0], row[1]) if row else None
+    if row:
+        return row[0], row[1]
+    if len(code) != 12 or not code.isascii() or not code.isdigit() or not code.endswith("000000"):
+        return None
+    if code in VERIFIED_PREFECTURES:
+        province, prefecture, _ = VERIFIED_PREFECTURES[code]
+        label = _find_range(db, "geo.regions", code[:4], 2)
+        if label == (province, f"{province} {prefecture}"):
+            return label
+        return None
+    prefix = code[:6]
+    if prefix.endswith("00"):
+        return None
+    return _find_range(db, "geo.regions", prefix, 3)
+
+
+def _find_range(db: sqlite3.Connection, table: str, prefix: str, levels: int) -> tuple[str, str] | None:
+    labels = set()
+    for province, location in db.execute(
+        f"SELECT province,location FROM {table} WHERE code>=? AND code<?",
+        (prefix, prefix + ":"),
+    ):
+        parts = location.split()
+        if len(parts) < levels or parts[0] != province:
+            return None
+        labels.add((province, " ".join(parts[:levels])))
+        if len(labels) > 1:
+            return None
+    return next(iter(labels), None)

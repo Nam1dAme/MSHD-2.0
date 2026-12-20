@@ -15,12 +15,18 @@ ERROR_MESSAGES: dict[int, str] = {
     413: "单次请求最多 25 MiB",
     415: "请使用 application/json 格式提交",
     401: "请输入访问令牌",
-    403: "跨站请求被拒绝",
+    403: "请求被拒绝或权限不足",
     400: "请求格式错误",
+}
+MANAGEMENT_READ_ENDPOINTS = {
+    "iam_audit.audit",
+    "ingestion.import_batches",
+    "ingestion.import_batch",
+    "ingestion.import_report",
 }
 
 
-def install_middleware(app: Flask, path, key: str) -> None:
+def install_middleware(app: Flask, path, key: str, viewer_key: str) -> None:
     """注册请求前置校验、连接生命周期、响应头与统一异常处理。"""
 
     @app.before_request
@@ -34,12 +40,18 @@ def install_middleware(app: Flask, path, key: str) -> None:
             request.host_url.rstrip("/"),
         ):
             abort(403)
-        if (
-            key
-            and request.path != "/api/health"
-            and not verify_bearer(request.headers.get("Authorization", ""), key)
-        ):
-            abort(401)
+        g.role = "admin"
+        if key and request.path != "/api/health":
+            authorization = request.headers.get("Authorization", "")
+            if not verify_bearer(authorization, key):
+                if not viewer_key or not verify_bearer(authorization, viewer_key):
+                    abort(401)
+                if request.endpoint in MANAGEMENT_READ_ENDPOINTS or (
+                    request.method not in ("GET", "HEAD")
+                    and request.endpoint not in ("ingestion.translate", "ingestion.validate_code")
+                ):
+                    abort(403)
+                g.role = "viewer"
         g.db = connect(path)
 
     @app.teardown_request

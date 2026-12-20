@@ -31,6 +31,7 @@
         <button data-view="map">区域档案</button>
         <button data-view="analysis">数据分析</button>
         <button data-view="data">资料管理</button>
+        <a class="reference-link" href="/reference">原始资料</a>
       </nav>
       <div class="headerTools">
         <span id="mode"></span>
@@ -191,7 +192,10 @@
                 </div>
               </div>
               <button id="export" class="btn" data-icon="export" aria-label="导出 CSV">
-                <span>导出</span>
+                <span>CSV</span>
+              </button>
+              <button id="exportExcel" class="btn" data-icon="export" aria-label="导出 Excel">
+                <span>Excel</span>
               </button>
 
               <button
@@ -240,6 +244,11 @@
               <label>地区<select name="province" aria-label="地区"></select></label>
               <label>来源<select name="source" aria-label="来源"></select></label>
               <label>载体<select name="carrier" aria-label="载体"></select></label>
+                <label>状态<select name="status">
+                  <option value="">有效</option>
+                  <option value="expired">失效</option>
+                  <option value="archived">归档</option>
+                </select></label>
               <label>开始日期<input name="start" type="date" /></label>
               <label>结束日期<input name="end" type="date" /></label>
               <div class="row">
@@ -254,6 +263,7 @@
           <div class="inside">
             <p>导出全部匹配记录，包含其他页。</p>
             <button id="csv" class="btn">下载 CSV</button>
+            <button id="xlsx" class="btn">下载 Excel</button>
           </div>
         </details>
         <div class="asideFoot">

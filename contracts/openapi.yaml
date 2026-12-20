@@ -6,7 +6,8 @@ info:
     多源异构灾情数据一体化编码管理系统对外 HTTP 契约。
     路径与原型保持兼容，统一前缀 /api；错误响应统一为 {"error": "中文提示"}。
     除 GET /api/health 外，若部署时设置了 MSHD_TOKEN，所有接口需携带
-    Authorization: Bearer <token>。
+    Authorization: Bearer <token>。MSHD_TOKEN 为管理员令牌，MSHD_VIEWER_TOKEN 为可选只读令牌。
+    只读令牌可查询、导出及验证编码，管理动作与审计查询返回 403。
 servers:
   - url: http://127.0.0.1:8066
 paths:
@@ -77,7 +78,12 @@ paths:
           application/json:
             schema:
               oneOf:
-                - $ref: "#/components/schemas/CodecRequest"
+                - type: object
+                  required: [id]
+                  properties:
+                    id: { type: string, description: 允许提交格式错误的文本以获取诊断 }
+                  not: { required: [ids] }
+                - $ref: "#/components/schemas/CodecParts"
                 - type: object
                   properties:
                     ids:
@@ -94,6 +100,7 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/CodecValidation"
                   - type: object
+                    required: [total, valid, invalid, results]
                     properties:
                       total: { type: integer }
                       valid: { type: integer }
@@ -107,6 +114,7 @@ paths:
     get:
       summary: 查询统计、分组、分页明细与可选地图点位
       parameters:
+        - $ref: "#/components/parameters/Status"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/Size"
         - $ref: "#/components/parameters/Source"
@@ -234,6 +242,8 @@ paths:
       - $ref: "#/components/parameters/Code"
     get:
       summary: 查询单条报送详情及空间位置
+      parameters:
+        - $ref: "#/components/parameters/Status"
       responses:
         "200":
           description: 报送详情
@@ -263,10 +273,10 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
     delete:
-      summary: 永久删除记录与关联附件（空间信息级联删除）
+      summary: 将记录归档并保留附件和版本，重复归档不会新增版本
       responses:
         "200":
-          description: 删除成功
+          description: 归档成功，兼容保留 deleted 响应字段
           content:
             application/json:
               schema:
@@ -275,12 +285,39 @@ paths:
                   deleted: { type: integer, const: 1 }
         "404":
           $ref: "#/components/responses/Error"
+  /api/reports/{code}/history:
+    parameters:
+      - $ref: "#/components/parameters/Code"
+    get:
+      summary: 查询当前状态、版本号与按版本号排序的历史快照
+      responses:
+        "200":
+          description: 当前记录及历史
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current: { $ref: "#/components/schemas/ReportDetail" }
+                  version: { type: integer, minimum: 1 }
+                  history:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        version: { type: integer, minimum: 1 }
+                        changed_at: { type: integer, description: Unix 时间戳（秒） }
+                        reason: { type: string, enum: [patch, expire, archive] }
+                        record: { $ref: "#/components/schemas/ReportDetail" }
+        "404":
+          $ref: "#/components/responses/Error"
   /api/files/{code}:
     parameters:
       - $ref: "#/components/parameters/Code"
     get:
       summary: 读取原始媒体字节
       parameters:
+        - $ref: "#/components/parameters/Status"
         - name: download
           in: query
           schema: { type: string, enum: ["1"] }
@@ -294,8 +331,12 @@ paths:
           $ref: "#/components/responses/Error"
   /api/export:
     get:
-      summary: 按当前筛选条件导出全部命中记录为 UTF-8 BOM CSV（防公式注入）
+      summary: 按当前筛选条件导出全部命中记录为 CSV 或 Excel
       parameters:
+        - $ref: "#/components/parameters/Status"
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, xlsx], default: csv }
         - $ref: "#/components/parameters/Source"
         - $ref: "#/components/parameters/Category"
         - $ref: "#/components/parameters/Carrier"
@@ -305,9 +346,11 @@ paths:
         - $ref: "#/components/parameters/End"
       responses:
         "200":
-          description: CSV 文件
+          description: CSV 或 Excel 文件
           content:
             text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
         "400":
           $ref: "#/components/responses/Error"
@@ -324,7 +367,7 @@ paths:
                 items: { $ref: "#/components/schemas/AuditEntry" }
   /api/expire:
     post:
-      summary: 手动触发过期记录清理（要求 confirm=true）
+      summary: 手动将超出保留天数的有效记录标记为失效（要求 confirm=true）
       requestBody:
         required: true
         content:
@@ -336,7 +379,7 @@ paths:
               required: [confirm]
       responses:
         "200":
-          description: 清理结果
+          description: 本次转为失效的记录数
           content:
             application/json:
               schema:
@@ -347,6 +390,10 @@ paths:
           $ref: "#/components/responses/Error"
 components:
   parameters:
+    Status:
+      name: status
+      in: query
+      schema: { type: string, enum: [active, expired, archived], default: active }
     Code:
       name: code
       in: path
@@ -432,6 +479,7 @@ components:
         metrics: { type: object, additionalProperties: { type: array, items: { type: string } } }
         days: { type: integer }
         demo: { type: boolean }
+        role: { type: string, enum: [admin, viewer] }
     Region:
       type: object
       properties:
@@ -447,6 +495,7 @@ components:
         suggestion: { type: string }
     CodecValidation:
       type: object
+      required: [id, valid, errors]
       properties:
         id: { type: string }
         valid: { type: boolean }
@@ -498,10 +547,21 @@ components:
               type: array
               items: { $ref: "#/components/schemas/ImportErrorItem" }
     CodecRequest:
+      description: 传入 id 直接解码，否则用 7 段定宽数字字符串编码后解码
+      oneOf:
+        - type: object
+          required: [id]
+          properties:
+            id: { type: string, pattern: "^[0-9]{36}$" }
+        - $ref: "#/components/schemas/CodecParts"
+    CodecParts:
       type: object
-      description: 传入 id 直接解码；否则按 7 段定宽数字字符串编码后解码
+      required: [region, time, source, carrier, category, subtype, metric]
+      not:
+        anyOf:
+          - required: [id]
+          - required: [ids]
       properties:
-        id: { type: string, pattern: "^[0-9]{36}$" }
         region: { type: string, pattern: "^[0-9]{12}$" }
         time: { type: string, pattern: "^[0-9]{14}$" }
         source: { type: string, pattern: "^[0-9]{3}$" }
@@ -527,8 +587,11 @@ components:
         subtype: { type: string }
         metric: { type: string }
     Geo:
+      allOf:
+        - $ref: "#/components/schemas/GeoFields"
+      unevaluatedProperties: false
+    GeoFields:
       type: object
-      additionalProperties: false
       properties:
         lon: { type: number, minimum: -180, maximum: 180 }
         lat: { type: number, minimum: -85, maximum: 85 }
@@ -557,8 +620,9 @@ components:
             - { type: "null" }
       description: desc 与 geo 至少提交一个
     GeoView:
+      unevaluatedProperties: false
       allOf:
-        - { $ref: "#/components/schemas/Geo" }
+        - { $ref: "#/components/schemas/GeoFields" }
         - type: object
           properties:
             simulated: { type: boolean }
@@ -588,6 +652,7 @@ components:
         - { $ref: "#/components/schemas/ReportItem" }
         - type: object
           properties:
+            status: { type: string, enum: [active, expired, archived] }
             geo:
               oneOf:
                 - { $ref: "#/components/schemas/GeoView" }

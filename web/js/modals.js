@@ -125,9 +125,13 @@ export async function openDetail(id, { onReload }) {
   openBox("报送档案", '<div class="recordLoading" role="status">正在读取资料…</div>', "record");
   const marker = $("content").firstElementChild;
   try {
-    const r = await api("reports/" + id);
+    const status = new URLSearchParams(state.filter).get("status");
+    const suffix = status ? "?status=" + encodeURIComponent(status) : "";
+    const r = await api("reports/" + id + suffix);
     if (!marker.isConnected || closing) return;
-    renderRecord($("content"), r, { geoForm, locationInput, closeBox, onReload, toast });
+    renderRecord($("content"), r, {
+      geoForm, locationInput, closeBox, onReload, toast, canManage: state.cfg.role !== "viewer",
+    });
   } catch (error) {
     if (!marker.isConnected || closing) return;
     marker.innerHTML = `<p>${esc(error.message)}</p><button class="btn">重新读取</button>`;
@@ -479,10 +483,10 @@ export function openCodecTool(build = false, callbacks = {}) {
 
 export async function openAudit({ onReload }) {
   const rows = await api("audit");
-  const labels = { insert: "接入", patch: "修改", delete: "删除", expire: "过期清理" };
+  const labels = { insert: "接入", patch: "修改", archive: "归档", delete: "删除", expire: "旧版清理", mark_expired: "到期失效" };
   openBox(
     "管理日志",
-    `<p>按入库时间保留 ${state.cfg.days} 天。正式库在启动时和每 10 分钟清理一次，以下为最近 100 次变动。</p><div class="row"><button id="expire">清理到期数据</button></div>` +
+    `<p>记录有效期为入库后 ${state.cfg.days} 天。正式库在启动时及每 10 分钟检查到期记录。以下为最近 100 次变动。</p><div class="row"><button id="expire">标记到期失效</button></div>` +
       rows
         .map(
           (r) =>
@@ -493,11 +497,11 @@ export async function openAudit({ onReload }) {
   on(
     "expire",
     withLock($("expire"), async () => {
-      if (confirm("确认清理到期记录及附件？")) {
+      if (confirm("确认将到期记录标记为失效？")) {
         const r = await api("expire", "POST", { confirm: true });
         await closeBox();
         await onReload();
-        toast("已清理 " + r.expired + " 条记录");
+        toast("已标记 " + r.expired + " 条失效记录");
       }
     }),
   );
@@ -506,6 +510,6 @@ export async function openAudit({ onReload }) {
 export function openHelp() {
   openBox(
     "使用说明",
-    `<p>在总览点击地区或地图标记打开区域档案，数字表示报送条数。按 / 搜索区划、编码或指标，点击日期柱筛选发生日。“全部灾情”保留其他条件，重置筛选可查看所有记录。</p><p>区域档案显示同一位置分组的最近记录；按区划查找会将关键词改为该 12 位区划码。区县参考点只用于粗略定位。范围来自录入的半径，模拟数据仅供演示。</p><p>接入数据时可以上传表格和原件，也可在文字接入、详情中补录坐标。正式库与演示库分开保存，演练可使用 <code>python -m mshd --demo</code> 启动。</p><p>每 30 秒刷新。按入库时间保留 ${state.cfg.days} 天。</p><a href="/static/map-sources.txt" target="_blank">底图来源与使用说明</a> · <a href="/static/terrain/sources.txt" target="_blank" rel="noopener">地形数据来源</a>`,
+    `<p>在总览点击地区或地图标记打开区域档案，数字表示报送条数。按 / 搜索区划、编码或指标，点击日期柱筛选发生日。“全部灾情”保留其他条件。默认查看有效记录，通过状态筛选可查看失效或归档记录。</p><p>区域档案显示同一位置分组的最近记录；按区划查找会将关键词改为该 12 位区划码。区县参考点只用于粗略定位。范围来自录入的半径，模拟数据仅供演示。</p><p>接入数据时可以上传表格和原件，也可在文字接入、详情中补录坐标。正式库与演示库分开保存，演练可使用 <code>python -m mshd --demo</code> 启动。</p><p>每 30 秒刷新。记录有效期为入库后 ${state.cfg.days} 天。</p><a href="/static/map-sources.txt" target="_blank">底图来源与使用说明</a> · <a href="/static/terrain/sources.txt" target="_blank" rel="noopener">地形数据来源</a>`,
   );
 }

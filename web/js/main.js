@@ -59,8 +59,8 @@ function changeView(next) {
   $(isMap() ? "mapQuery" : "tableQuery").append($("query"));
   if (isMap()) $("query").append($("chips"));
   else $("records").querySelector(".pageTop").after($("chips"));
-  $("new").hidden = next !== "map";
-  $("add").hidden = next === "map";
+  $("new").hidden = state.cfg.role === "viewer" || next !== "map";
+  $("add").hidden = state.cfg.role === "viewer" || next === "map";
   $("layerMenu").hidden = true;
   $("layers").setAttribute("aria-expanded", "false");
   for (const b of document.querySelectorAll("nav [data-view]")) {
@@ -156,6 +156,9 @@ function reset() {
 }
 
 function setup() {
+  if (state.cfg.role === "viewer") {
+    $("batches").hidden = $("audit").hidden = true;
+  }
   renderCategories(apply);
   document
     .querySelectorAll("nav [data-view]")
@@ -193,15 +196,20 @@ function setup() {
   on("audit", () => openAudit(callbacks));
   on("help", openHelp);
   on("csv", () => $("export").click());
+  on("xlsx", () => $("exportExcel").click());
   on("reset", reset);
   on("refresh", async () => {
     if (await load()) toast("已刷新当前结果");
   });
-  on("export", async () => {
-    const url = URL.createObjectURL(await api("export?" + state.filter, "GET", null, true));
-    download(url, "MSHD.csv");
+  const exportRecords = async (format) => {
+    const params = new URLSearchParams(state.filter);
+    params.set("format", format);
+    const url = URL.createObjectURL(await api("export?" + params, "GET", null, true));
+    download(url, "MSHD." + format);
     setTimeout(() => URL.revokeObjectURL(url), 5000);
-  });
+  };
+  on("export", () => exportRecords("csv"));
+  on("exportExcel", () => exportRecords("xlsx"));
   on("mask", () => {
     if (!$("side").hidden) showPanel();
     else dismiss();

@@ -8,6 +8,13 @@
 !gateways/*/src/**/*.py
 !web/
 !web/**
+!data/
+!data/reference/
+!data/reference/usgs-catalog.csv
+!data/reference/usgs-sources.json
+!docs/
+!docs/baseline/
+!docs/baseline/B-unmapped-disaster-observations.csv
 **/__pycache__/
 **/*.pyc
 **/.env*

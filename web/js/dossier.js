@@ -16,7 +16,9 @@ export function codePanel(r) {
   </div>`;
 }
 
-function recordMarkup(r, geoForm) {
+const stateLabels = { active: "有效", expired: "失效", archived: "归档" };
+
+function recordMarkup(r, geoForm, canEdit, canArchive) {
   const stamp =
     r.received == null
       ? "未提供"
@@ -29,11 +31,12 @@ function recordMarkup(r, geoForm) {
       <h3>${esc(r.metric)}</h3>
       <div class="recordLine">${icon("pin", 16)}<span>${esc(r.location)}</span></div>
       <div class="recordLine">${icon("calendar", 16)}<span>发生于 <time>${esc(r.occurred)}</time></span></div>
+      <div class="recordLine"><span>状态：${stateLabels[r.status]}</span></div>
     </div>
     <section class="statement">
       <div class="recordLabel"><label for="desc">指标数据与说明</label>
-        <button id="editStatement" class="link">${icon("edit", 14)}编辑</button></div>
-      <textarea id="desc" rows="1" maxlength="2000" placeholder="未提供说明"></textarea>
+        ${canEdit ? `<button id="editStatement" class="link">${icon("edit", 14)}编辑</button>` : ""}</div>
+      <textarea id="desc" rows="1" maxlength="2000" placeholder="未提供说明"${canEdit ? "" : " readonly"}></textarea>
     </section>
     ${r.ext ? `<section id="preview" aria-label="随附资料"></section>` : ""}
     <section class="recordSource">
@@ -46,11 +49,13 @@ function recordMarkup(r, geoForm) {
       ${codePanel(r)}
     </section>
     ${geoForm(r.geo)}
+    <section id="versionList" aria-live="polite"></section>
     </article>
     <div class="recordFoot">
-      <button class="danger link" id="del">${icon("trash", 16)}删除记录</button>
+      ${canArchive ? `<button class="danger link" id="del">${icon("trash", 16)}归档记录</button>` : ""}
+      <button class="btn" id="versions">历史版本</button>
       <span id="recordState" role="status"></span>
-      <button id="save" class="primary">保存修改</button>
+      ${canEdit ? '<button id="save" class="primary">保存修改</button>' : ""}
     </div>`;
 }
 
@@ -75,7 +80,8 @@ async function loadAsset(r, preview) {
     <div class="assetBody"><span role="status">正在读取附件…</span></div>`;
   const body = preview.querySelector(".assetBody");
   try {
-    const blob = await api("files/" + r.id, "GET", null, true);
+    const suffix = r.status === "active" ? "" : "?status=" + encodeURIComponent(r.status);
+    const blob = await api("files/" + r.id + suffix, "GET", null, true);
     if (!preview.isConnected) return;
     objectURL = URL.createObjectURL(blob);
     const url = objectURL;
@@ -109,8 +115,10 @@ async function loadAsset(r, preview) {
   }
 }
 
-export function renderRecord(host, r, { geoForm, locationInput, closeBox, onReload, toast }) {
-  host.innerHTML = recordMarkup(r, geoForm);
+export function renderRecord(host, r, { geoForm, locationInput, closeBox, onReload, toast, canManage }) {
+  const canEdit = r.status === "active" && canManage;
+  const canArchive = r.status !== "archived" && canManage;
+  host.innerHTML = recordMarkup(r, geoForm, canEdit, canArchive);
   const article = host.querySelector(".recordSheet");
   const desc = $("desc");
   desc.defaultValue = r.desc;
@@ -118,6 +126,7 @@ export function renderRecord(host, r, { geoForm, locationInput, closeBox, onRelo
   const remove = $("del");
   const status = $("recordState");
   const fields = Array.from(article.querySelectorAll("input,textarea"));
+  if (!canEdit) fields.forEach((field) => (field.readOnly = true));
   const initial = new Map(fields.map((f) => [f, f.value]));
   const resize = () => {
     desc.classList.toggle("shortValue", desc.value.length <= 18 && !desc.value.includes("\n"));
@@ -126,6 +135,7 @@ export function renderRecord(host, r, { geoForm, locationInput, closeBox, onRelo
   };
   resize();
   const update = () => {
+    if (!save) return;
     const dirty = fields.some((f) => f.value !== initial.get(f) || f.validity.badInput);
     status.textContent = dirty ? "尚未保存" : "";
     save.disabled = !dirty;
@@ -133,13 +143,23 @@ export function renderRecord(host, r, { geoForm, locationInput, closeBox, onRelo
   update();
   desc.addEventListener("input", resize);
   article.addEventListener("input", update);
-  on("editStatement", () => desc.focus());
+  if (canEdit) on("editStatement", () => desc.focus());
   if (r.ext) loadAsset(r, $("preview"));
+  const versions = $("versions");
+  on("versions", withLock(versions, async () => {
+    const result = await api("reports/" + r.id + "/history");
+    if (!article.isConnected) return;
+    $("versionList").innerHTML = `<h4>当前版本 v${result.version}</h4>` +
+      result.history.map((item) =>
+        `<p>v${item.version} · ${stateLabels[item.record.status]} · ${new Date(item.changed_at * 1000).toLocaleString("zh-CN")}</p><p>${esc(item.record.desc)}</p>`
+      ).join("");
+  }));
 
   const commit = async (method, data, message) => {
-    remove.disabled = save.disabled = true;
+    if (remove) remove.disabled = true;
+    if (save) save.disabled = true;
     article.inert = true;
-    status.textContent = method === "PATCH" ? "正在保存…" : "正在删除…";
+    status.textContent = method === "PATCH" ? "正在保存…" : "正在归档…";
     try {
       await api("reports/" + r.id, method, data);
       if (article.isConnected) await closeBox();
@@ -148,22 +168,24 @@ export function renderRecord(host, r, { geoForm, locationInput, closeBox, onRelo
     } finally {
       if (article.isConnected) {
         article.inert = false;
-        remove.disabled = false;
+        if (remove) remove.disabled = false;
         update();
       }
     }
   };
-  on(
+  if (save) on(
     "save",
     withLock(save, async () => {
       const data = { desc: desc.value, ...locationInput() };
       await commit("PATCH", data, "已保存");
     }),
   );
-  on(
+  if (remove) on(
     "del",
     withLock(remove, async () => {
-      if (confirm("确认永久删除该记录及附件？")) await commit("DELETE", undefined, "已删除");
+      if (confirm("确认归档该记录？归档记录仍可通过状态筛选查看。")) {
+        await commit("DELETE", undefined, "已归档");
+      }
     }),
   );
 }
