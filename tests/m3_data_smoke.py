@@ -101,11 +101,14 @@ def run(root):
         catalog, catalog_id_count = verify_catalog(root, records)
         observations = prepare_observations(root, package, records)
         official = root / "data" / "imports" / "jinchuan-2008.csv"
+        prefecture = root / "data" / "imports" / "prefecture-loss-verified.csv"
         unmapped = read_csv(package / "unmapped-observations.csv")
-        assert len(observations) == 3
-        assert len(unmapped) == 28 and all(not row["business_code"] for row in unmapped)
+        assert len(observations) == 7
+        assert len(unmapped) == 24 and all(not row["business_code"] for row in unmapped)
         assert unmapped == read_csv(root / "docs/baseline/B-unmapped-disaster-observations.csv")
-        assert read_csv(official) == read_csv(package / "disaster-observations.csv")
+        bundled = read_csv(official) + read_csv(prefecture)
+        generated = read_csv(package / "disaster-observations.csv")
+        assert sorted(bundled, key=lambda row: row["id"]) == sorted(generated, key=lambda row: row["id"])
 
         key = secrets.token_urlsafe(32)
         auth = {"Authorization": f"Bearer {key}"}
@@ -127,7 +130,9 @@ def run(root):
         assert upload(official, view_auth).status_code == 403
         accepted_loss = upload(official, auth)
         assert accepted_loss.status_code == 201 and accepted_loss.json["inserted"] == 3
-        rejected = upload(official, auth)
+        accepted_prefecture = upload(prefecture, auth)
+        assert accepted_prefecture.status_code == 201 and accepted_prefecture.json["inserted"] == 4
+        rejected = upload(prefecture, auth)
         assert rejected.status_code == 409
         before = {}
         for row in records + observations:
@@ -153,15 +158,15 @@ def run(root):
             else:
                 assert row["original_value"] in reply.json["desc"], row
         totals = {}
-        for label, size in (("汶川2008", 6), ("玛多2021", 3)):
+        for label, size in (("汶川2008", 9), ("玛多2021", 4)):
             reply = recovered.get("/api/reports", query_string={"q": label}, headers=view_auth)
             assert reply.status_code == 200 and len(reply.json["items"]) == size
             totals[label] = len(reply.json["items"])
-        for accepted_batch in (accepted, accepted_loss):
+        for accepted_batch in (accepted, accepted_loss, accepted_prefecture):
             batch = recovered.get(f"/api/import/batches/{accepted_batch.json['batch_id']}", headers=auth)
             assert batch.status_code == 200 and batch.json["succeeded"] == accepted_batch.json["inserted"]
         export = recovered.get(
-            "/api/export", query_string={"format": "xlsx", "q": "金川县"}, headers=view_auth
+            "/api/export", query_string={"format": "xlsx", "q": "灾损观察"}, headers=view_auth
         )
         assert export.status_code == 200
         workbook = load_workbook(io.BytesIO(export.data), read_only=True)
@@ -187,7 +192,7 @@ def run(root):
         "unauthenticated_query": 401,
         "viewer_import_rejected": 403,
         "exact_details_after_restore": len(before),
-        "batch_query_after_restore": 2,
+        "batch_query_after_restore": 3,
         "xlsx_ids_verified_after_restore": len(cells),
         "restore_overwrite_rejected": True,
         "separate_archive_fixture": fixture_result,

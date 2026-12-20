@@ -29,6 +29,10 @@ def register_routes(app: Flask) -> None:
     def home():
         return app.send_static_file("index.html")
 
+    @app.get("/reference")
+    def reference():
+        return app.send_static_file("reference.html")
+
     @app.get("/api/health")
     def health():
         """同时探测只读区划库与业务库。"""

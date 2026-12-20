@@ -1,0 +1,101 @@
+@font-face {
+  font-family: Inter;
+  src: url("/static/fonts/inter-latin.woff2") format("woff2");
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+:root {
+  font: 15px/1.55 Inter, "Microsoft YaHei", sans-serif;
+  color: #172d41;
+  background: #f1f5f8;
+}
+body { margin: 0; }
+button, input, select { font: inherit; }
+button, a { touch-action: manipulation; }
+a { color: #115e6d; text-underline-offset: .22em; }
+:focus-visible { outline: 3px solid #298f9a; outline-offset: 3px; }
+button, input, select {
+  min-width: 0;
+  border: 1px solid #cad8e1;
+  border-radius: 8px;
+  padding: .53rem .65rem;
+  background: #fff;
+  color: inherit;
+}
+button { cursor: pointer; }
+button:disabled { color: #627581; cursor: default; background: #f3f6f8; }
+.bar {
+  background: #10283b;
+  min-height: 60px;
+  padding: .55rem max(1rem, calc((100vw - 1280px) / 2));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.bar a { color: #fff; }
+.brand { display: inline-flex; align-items: center; gap: .55rem; text-decoration: none; font-weight: 700; }
+.back { font-size: .92rem; }
+main { max-width: 1312px; margin: auto; padding: 1.85rem 1rem 3rem; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.9rem, 4vw, 2.65rem); letter-spacing: -.035em; }
+.heading p, #notice, .pagination span { color: #4b6070; }
+.datasets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; margin: 1.4rem 0 1rem; }
+.datasets button {
+  text-align: left;
+  padding: .9rem 1.15rem;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: .18rem 1rem;
+}
+.datasets button[aria-pressed="true"] {
+  border-color: #1c7885;
+  box-shadow: inset 4px 0 #1c7885;
+  background: #f1faf9;
+}
+.datasets span, .panel-head h2 { font-weight: 700; }
+.datasets strong { grid-column: 2; grid-row: span 2; align-self: center; font-size: 1.9rem; color: #115e6d; }
+.datasets small { color: #4b6070; }
+.panel { background: #fff; border: 1px solid #dbe5eb; border-radius: 13px; padding: 1rem; }
+.panel-head, .pagination, .actions, .dialog-head { display: flex; align-items: center; gap: .7rem; }
+.panel-head, .dialog-head { justify-content: space-between; }
+h2 { font-size: 1.17rem; }
+#total { color: #115e6d; font-weight: 650; }
+#filters {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr 1fr 1fr .7fr auto;
+  gap: .65rem;
+  align-items: end;
+  padding: 1rem 0 .4rem;
+}
+#filters label { display: grid; gap: .22rem; color: #405769; font-size: .9rem; }
+.primary { background: #116779; border-color: #116779; color: #fff; font-weight: 600; }
+#notice, #error { margin: .4rem 0 .9rem; font-size: .89rem; }
+#error { color: #8e3526; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; min-width: 740px; border-collapse: collapse; text-align: left; }
+th, td { padding: .56rem .65rem; border-bottom: 1px solid #e1e8ed; }
+th { background: #f2f6f8; color: #3f5665; font-size: .88rem; }
+td:nth-child(3) { font-variant-numeric: tabular-nums; }
+td button { padding: .22rem .5rem; color: #115e6d; }
+tr:last-child td { border-bottom: 0; }
+.pagination { border-top: 1px solid #e1e8ed; justify-content: flex-end; padding-top: .75rem; }
+dialog { width: min(640px, calc(100% - 2rem)); max-height: 84vh; border: 1px solid #c7d6de; border-radius: 13px; padding: 1.2rem; color: inherit; }
+dialog::backdrop { background: #10283b8c; }
+dialog details { margin-bottom: .9rem; }
+dialog summary { cursor: pointer; color: #115e6d; }
+dl { display: grid; grid-template-columns: minmax(7rem, .38fr) 1fr; gap: .7rem 1rem; }
+dt { font-weight: 650; color: #4b6070; }
+dd { margin: 0; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+@media (max-width: 1000px) {
+  #filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  #filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .datasets button { grid-template-columns: 1fr; padding: .65rem .8rem; }
+  .datasets strong { grid-column: auto; grid-row: 2; font-size: 1.55rem; }
+  .panel { padding: .75rem; }
+  dl { grid-template-columns: minmax(5.5rem, .5fr) 1fr; }
+}

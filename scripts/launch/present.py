@@ -51,7 +51,7 @@ def prepare_presentation():
         if (
             validation.status_code != 200
             or not validation.json["valid"]
-            or validation.json["decoded"]["location"].split()[-1] != row["area_as_reported"]
+            or validation.json["decoded"]["location"].split()[-1] != row["scope"]
         ):
             raise RuntimeError(f"Observation {row['observation_id']} failed area/codec check")
     mainshock_batch = import_workbook(client, assets / "m1-mainshocks.xlsx", mainshock_count)

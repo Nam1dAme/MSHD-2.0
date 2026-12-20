@@ -48,7 +48,7 @@ python -B -m mshd          # 普通业务库，启动时检查到期记录
 
 启动后访问 `http://127.0.0.1:8066/`，按 `Ctrl+C` 停止。也可以直接运行 `scripts/launch/` 下的 `.cmd` 或 `.sh` 脚本。
 
-需要导入金川县三条已核验灾损时，可在普通服务中使用「接入数据 → 导入表格」，直接上传 [jinchuan-2008.csv](data/imports/jinchuan-2008.csv)，完成后搜索“金川县”。 [来源及待映射清单](docs/baseline/B-disaster-observation-import.md)
+在普通服务使用「接入数据 → 导入表格」，可分别上传金川县 [jinchuan-2008.csv](data/imports/jinchuan-2008.csv) 和汉中、果洛州 [prefecture-loss-verified.csv](data/imports/prefecture-loss-verified.csv)。在主导航打开「原始资料」，可查询 801 条 USGS 目录和 24 条待映射灾损。 [新增业务记录与来源](docs/baseline/B-prefecture-compatibility.md)
 
 ## 目录结构
 

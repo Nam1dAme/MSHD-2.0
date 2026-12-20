@@ -1,0 +1,10 @@
+{
+  "wenchuan": {
+    "source_file": "usgs_wenchuan_2008_2009.csv",
+    "source_sha256": "b05d4c270e7822bde0bbae98a770f8fce6089daafff4cb69dbe619a0dac28506"
+  },
+  "maduo": {
+    "source_file": "usgs_maduo_2021_2022.csv",
+    "source_sha256": "618ddcb88f1ffc638ec0779f4be9a81b2e212c741099fc53a102c7e1aea53b8f"
+  }
+}

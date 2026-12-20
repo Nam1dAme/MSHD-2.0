@@ -33,9 +33,12 @@ def verify(port, token, viewer_token, *, initial):
     if json.loads(request(port, "/api/health"))["status"] != "ok":
         raise AssertionError("Unhealthy application")
     request(port, "/api/config", expected=401)
+    request(port, "/api/reference", expected=401)
     if json.loads(request(port, "/api/config", viewer_token))["role"] != "viewer":
         raise AssertionError("Viewer role was not loaded")
     request(port, "/api/audit", viewer_token, expected=403)
+    if json.loads(request(port, "/api/reference", viewer_token))["totals"] != {"catalog": 801, "loss": 24}:
+        raise AssertionError("Reference snapshots are missing or incomplete")
     if json.loads(request(port, "/api/config", token))["demo"] is not False:
         raise AssertionError("Unexpected demo mode")
     if b"MSHD" not in request(port, "/") or b"centers" not in request(port, "/static/atlas.json"):

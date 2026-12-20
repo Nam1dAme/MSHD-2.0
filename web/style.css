@@ -574,7 +574,7 @@ header {
 /* 一块选中背景沿等宽列移动，标签的位置和宽度保持不变。 */
 nav {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   width: clamp(346px, 27vw, 392px);
   padding: var(--control-inset);
   height: 38px;
@@ -593,7 +593,7 @@ nav::before {
   top: var(--control-inset);
   bottom: var(--control-inset);
   left: var(--control-inset);
-  width: calc((100% - 2 * var(--control-inset)) / 4);
+  width: calc((100% - 2 * var(--control-inset)) / 5);
   background: white;
   border-radius: var(--radius);
   box-shadow:
@@ -612,11 +612,18 @@ nav::before {
 [data-view="data"] nav {
   --nav-offset: 300%;
 }
-nav button {
+nav button,
+nav .reference-link {
   color: #505e6a;
   font-weight: 500;
   font-size: 13px;
   letter-spacing: 0.025em;
+}
+nav .reference-link {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  white-space: nowrap;
 }
 nav button[aria-current] {
   color: var(--ink);

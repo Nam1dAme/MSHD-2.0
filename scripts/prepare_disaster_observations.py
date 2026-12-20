@@ -9,6 +9,8 @@ from openpyxl import Workbook
 
 from scripts.stage_disaster_sources import observations
 
+COUNT_UNITS = {"201001": "人", "202001": "人", "203001": "人", "406001": "座"}
+
 
 def write_csv(path, rows):
     if rows:
@@ -62,11 +64,12 @@ def prepare(root: Path, output: Path, catalog: list[dict]) -> list[dict]:
         if key in excluded:
             continue
         choice = mapped[key]
-        if row["unit_as_reported"] != "人" or not row["value_as_reported"].isascii() or not row["value_as_reported"].isdigit():
-            raise ValueError(f"{key}: expected a reviewed count in people")
+        value = row["value_as_reported"]
+        if row["unit_as_reported"] != COUNT_UNITS.get(choice["metric"]) or not value.isascii() or not value.isdigit():
+            raise ValueError(f"{key}: the original value or unit does not match the reviewed count")
         event = origin[row["earthquake"]]
         earthquake_time = datetime.fromisoformat(event["origin_time_beijing"])
-        code = f"{choice['county']}000000{earthquake_time:%Y%m%d%H%M%S}3000{choice['metric']}"
+        code = f"{choice['region']}{earthquake_time:%Y%m%d%H%M%S}3000{choice['metric']}"
         publication = entry["publication_time_as_reported"] or row["publication_date"]
         cutoff = cutoff or entry["relative_cutoff"] or "原文未标明"
         report_date = entry["report_date"] or "原文未标明"
@@ -79,14 +82,15 @@ def prepare(root: Path, output: Path, catalog: list[dict]) -> list[dict]:
             f"来源：{row['attribution']}｜{row['source_url']}\n"
             f"原始文件 SHA-256：{row['source_sha256']}"
         )
-        entry.update(mapping_status="可编码", reason="县级范围及人员计数符合码表", business_code=code)
+        entry.update(mapping_status="可编码", reason="已核对行政范围、指标及原始计数单位", business_code=code)
         sheet.append([code, description])
         accepted.append({
             **entry,
             "id": code,
             "event": row["earthquake"],
             "description": description,
-            "county_evidence_url": review["county_evidence"][choice["county"]],
+            "scope": choice["scope"],
+            "region_evidence_url": review["region_evidence"][choice["region"]],
             "origin_time_utc": event["origin_time_utc"],
             "event_source_url": event["source_url"],
             "indicator_code": choice["metric"],

@@ -49,6 +49,45 @@ class System(unittest.TestCase):
             ),
         )
 
+    def test_reference_catalog_and_loss_sources_are_separate_from_business_records(self):
+        self.assertEqual(self.add().status_code, 201)
+        with self.c.get("/reference") as page:
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(b"/static/js/reference.js", page.data)
+        catalog = self.c.get("/api/reference").json
+        self.assertEqual(catalog["totals"], {"catalog": 801, "loss": 24})
+        self.assertEqual((catalog["total"], len(catalog["items"])), (801, 20))
+        next_page = self.c.get("/api/reference?page=2").json
+        self.assertFalse({row["id"] for row in catalog["items"]} & {row["id"] for row in next_page["items"]})
+        for collection, count in (("wenchuan", 740), ("maduo", 61)):
+            self.assertEqual(self.c.get("/api/reference", query_string={"collection": collection}).json["total"], count)
+        event, = self.c.get("/api/reference?q=usp000g650&min_mag=7.9&start=2008-05-12&end=2008-05-12").json["items"]
+        self.assertEqual((event["id"], event["time"], event["mag"]), ("usp000g650", "2008-05-12T06:28:01.570Z", "7.9"))
+        self.assertIn("/eventpage/usp000g650/", event["source_url"])
+        self.assertEqual(len(event["source_sha256"]), 64)
+        for collection, count in (("wenchuan", 13), ("maduo", 11)):
+            self.assertEqual(self.c.get("/api/reference", query_string={"dataset": "loss", "collection": collection}).json["total"], count)
+        loss, = self.c.get("/api/reference?dataset=loss&q=md-early-01").json["items"]
+        self.assertEqual((loss["as_of_local"], loss["value_as_reported"], loss["unit_as_reported"]),
+                         ("2021-05-22 10时", "8", "人"))
+        self.assertTrue(loss["source_url"].startswith("https://www.xinhuanet.com/"))
+        self.assertTrue(loss["reason"])
+        self.assertEqual(loss["business_code"], "")
+        self.assertEqual(self.c.get("/api/reports").json["summary"]["total"], 1)
+        self.assertEqual(self.c.post("/api/reference").status_code, 405)
+
+    def test_reference_filters_and_viewer_permissions(self):
+        for params in (
+            "dataset=missing", "collection=other", "page=-1", "min_mag=nan",
+            "start=2021-02-30", "start=2021-06-01&end=2021-05-01", "dataset=loss&min_mag=4",
+        ):
+            self.assertEqual(self.c.get("/api/reference?" + params).status_code, 400, params)
+        restricted = app.create_app(self.path, key="admin-test", viewer_key="viewer-test").test_client()
+        self.assertEqual(restricted.get("/api/reference").status_code, 401)
+        viewer = {"Authorization": "Bearer viewer-test"}
+        self.assertEqual(restricted.get("/api/reference", headers=viewer).json["total"], 801)
+        self.assertEqual(restricted.post("/api/reference", headers=viewer).status_code, 403)
+
     def test_county_scope_does_not_resolve_to_a_village(self):
         for prefix, expected in (
             ("513221", "四川省 阿坝藏族羌族自治州 汶川县"),
@@ -59,10 +98,24 @@ class System(unittest.TestCase):
                 response = self.c.post("/api/codec/validate", json={"id": code})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json["decoded"]["location"], expected)
-        for region in ("632626200000", "632600000000", "999999000000"):
+        for region in ("632626200000", "632500000000", "999999000000"):
             with self.subTest(region=region):
                 result = self.c.post("/api/codec/validate", json={"id": region + SAMPLE[12:]})
                 self.assertFalse(result.json["valid"])
+
+    def test_prefecture_scope_uses_verified_names_without_accepting_arbitrary_prefixes(self):
+        for prefix, name, location in (
+            ("610700", "汉中市", "陕西省 汉中市"),
+            ("632600", "果洛州", "青海省 果洛藏族自治州"),
+        ):
+            code = prefix + "000000"
+            response = self.c.post("/api/codec/validate", json={"id": code + SAMPLE[12:]})
+            self.assertTrue(response.json["valid"])
+            self.assertEqual(response.json["decoded"]["location"], location)
+            self.assertEqual(self.c.get("/api/regions", query_string={"q": name}).json[0]["code"], code)
+        for prefix in ("610000", "610100", "632000"):
+            response = self.c.post("/api/codec/validate", json={"id": prefix + "000000" + SAMPLE[12:]})
+            self.assertFalse(response.json["valid"])
 
     def test_01_example(self):
         r = self.c.post("/api/codec", json={"id": SAMPLE}).json
