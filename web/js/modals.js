@@ -121,11 +121,11 @@ function locationInput() {
   return { geo: { lon: Number(x), lat: Number(y), radii } };
 }
 
-export async function openDetail(id, { onReload }) {
+export async function openDetail(id, { onReload, status: selectedStatus }) {
   openBox("报送档案", '<div class="recordLoading" role="status">正在读取资料…</div>', "record");
   const marker = $("content").firstElementChild;
   try {
-    const status = new URLSearchParams(state.filter).get("status");
+    const status = selectedStatus ?? new URLSearchParams(state.filter).get("status");
     const suffix = status ? "?status=" + encodeURIComponent(status) : "";
     const r = await api("reports/" + id + suffix);
     if (!marker.isConnected || closing) return;

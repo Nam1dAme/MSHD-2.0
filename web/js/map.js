@@ -4,6 +4,8 @@
 
 import { $, esc, icon, state, dismiss } from "./state.js";
 
+import { attachSources } from "./materials.js";
+
 export function createAtlas({ onOpenDetail, onRegion, onSearch }) {
   let map;
   let data;
@@ -217,6 +219,7 @@ export function createAtlas({ onOpenDetail, onRegion, onSearch }) {
         [86, 210],
       ],
     }).setView([35, 104], 5);
+    attachSources(map);
     base = document.createElement("canvas");
     base.className = "basemap";
     $("map").prepend(base);
@@ -383,18 +386,28 @@ export function createAtlas({ onOpenDetail, onRegion, onSearch }) {
   }
 
   function locate(p) {
-    const county = data.centers[p.region.slice(0, 6)];
-    const matched = county && p.location.split(" ").includes(county[0]);
-    const center = p.lon != null ? [p.lat, p.lon] : matched ? [county[2], county[1]] : null;
+    const parts = p.location.split(" ");
+    const keys = [p.region.slice(0, 6)];
+    if (p.region.endsWith("00000000")) keys.push(p.region.slice(0, 4));
+    if (p.region.endsWith("0000000000")) keys.push(p.region.slice(0, 2));
+    let ref = null;
+    for (const k of keys) {
+      const hit = data.centers[k];
+      if (hit && parts.includes(hit[0])) {
+        ref = hit;
+        break;
+      }
+    }
+    const center = p.lon != null ? [p.lat, p.lon] : ref ? [ref[2], ref[1]] : null;
     return {
       ...p,
       center,
-      name: p.location.split(" ")[2] || p.location,
-      district: p.location
-        .split(" ")
-        .slice(1, 3)
-        .filter((x) => x !== "市辖区")
-        .join(" · "),
+      name: parts[3] || parts[2] || parts[1] || p.location,
+      district:
+        parts
+          .slice(1, 3)
+          .filter((x) => x !== "市辖区")
+          .join(" · ") || parts[0],
     };
   }
 

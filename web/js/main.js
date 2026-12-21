@@ -1,4 +1,5 @@
 import { api, download, installErrorBanner, isAuthBlocked, toast } from "./api.js";
+import { initLibrary, openLibrary, closeLibrary, refreshLibrary } from "./library.js";
 import { renderCharts } from "./charts.js";
 import { renderAnalytics } from "./analytics.js";
 import { createAtlas } from "./map.js";
@@ -41,6 +42,7 @@ function render(d) {
 }
 
 function changeView(next) {
+  closeLibrary();
   dismiss();
   state.view = next;
   document.body.dataset.view = next;
@@ -119,6 +121,7 @@ async function load(next = state.page, params = state.filter) {
       select.value = prev;
     }
     if (changed) render(d);
+    if (!$("library").hidden) refreshLibrary();
     $("status").textContent = "服务在线";
     $("subtitle").textContent =
       "刷新于 " + new Date().toLocaleTimeString("zh-CN", { hour12: false }) + " · 每 30 秒刷新";
@@ -159,10 +162,14 @@ function setup() {
   if (state.cfg.role === "viewer") {
     $("batches").hidden = $("audit").hidden = true;
   }
+  initLibrary((id, status) => openDetail(id, { ...callbacks, status }));
+  const browse = () => { changeView("data"); openLibrary(); };
+  on("allMaterials", browse);
+  on("manageReports", () => changeView("data"));
   renderCategories(apply);
   document
     .querySelectorAll("nav [data-view]")
-    .forEach((b) => (b.onclick = () => changeView(b.dataset.view)));
+    .forEach((b) => (b.onclick = b.dataset.view === "data" ? browse : () => changeView(b.dataset.view)));
   document
     .querySelectorAll("button[aria-label]")
     .forEach((b) => (b.title = b.getAttribute("aria-label")));
@@ -241,6 +248,14 @@ function setup() {
       : document.documentElement.requestFullscreen(),
   );
   document.addEventListener("keydown", (e) => {
+    if ($("preview").open) return;
+    if (!$("library").hidden && !$("modal").open) {
+      if (e.key === "/" && e.target.tagName !== "INPUT") {
+        e.preventDefault();
+        $("libFilters").elements["lib-q"].focus();
+      }
+      return;
+    }
     if ($("modal").open || e.defaultPrevented) return;
     if (e.key === "Escape") {
       if (!$("side").hidden && !docked()) showPanel();
@@ -335,6 +350,7 @@ async function init() {
   field("source").innerHTML = opts(state.cfg.sources, "全部来源");
   $("retention").textContent = "数据保留 " + state.cfg.days + " 天";
   await reset();
+  if (location.hash === "#data") document.querySelector('nav [data-view="data"]').click();
   setInterval(() => {
     if (!document.hidden && !$("modal").open && !isAuthBlocked() && !pendingLoad) load();
   }, 30000);
