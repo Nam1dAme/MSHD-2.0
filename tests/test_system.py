@@ -98,7 +98,10 @@ class System(unittest.TestCase):
                 response = self.c.post("/api/codec/validate", json={"id": code})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json["decoded"]["location"], expected)
-        for region in ("632626200000", "632500000000", "999999000000"):
+        town = self.c.post("/api/codec/validate", json={"id": "632626200000" + SAMPLE[12:]})
+        self.assertTrue(town.json["valid"])
+        self.assertEqual(town.json["decoded"]["location"], "青海省 果洛藏族自治州 玛多县 黄河乡")
+        for region in ("513221100000", "632500000000", "999999000000"):
             with self.subTest(region=region):
                 result = self.c.post("/api/codec/validate", json={"id": region + SAMPLE[12:]})
                 self.assertFalse(result.json["valid"])
@@ -417,7 +420,10 @@ class System(unittest.TestCase):
 
     # 使用独立内存模型核对同一批文字和图片的解码与分类。
     def test_16_reference(self):
-        import reference
+        try:
+            import reference
+        except ModuleNotFoundError:
+            from tests import reference
 
         media = next(SAMPLES.glob("632*.png"))
         items = reference.ingest(
@@ -515,7 +521,7 @@ class System(unittest.TestCase):
             "日期格式应为 YYYY-MM-DD",
         )
 
-        # 3. encode() 拒绝非数字字段；search() 返回后不遗留未关闭事务；静态资源允许缓存。
+        # 3. encode() 拒绝非数字字段；search() 返回后不遗留未关闭事务；静态资源每次协商缓存。
         with self.assertRaises(ValueError):
             codec.encode(
                 dict(
@@ -533,7 +539,11 @@ class System(unittest.TestCase):
         search(db, {})
         self.assertFalse(db.in_transaction)
         with self.c.get("/static/mark.svg") as static_res:
-            self.assertIn("max-age=", static_res.headers.get("Cache-Control", ""))
+            self.assertEqual(static_res.headers.get("Cache-Control"), "no-cache")
+            etag = static_res.headers.get("ETag")
+            self.assertTrue(etag)
+        revalidated = self.c.get("/static/mark.svg", headers={"If-None-Match": etag})
+        self.assertEqual(revalidated.status_code, 304)
         api_res = self.c.get("/api/health")
         self.assertEqual(api_res.headers.get("Cache-Control"), "no-store")
         # 4. 带省级前缀的无空格中文区划检索与前端 ES Module 入口均正常返回。

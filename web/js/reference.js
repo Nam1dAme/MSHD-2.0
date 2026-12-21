@@ -155,4 +155,5 @@ filters.addEventListener("submit", (event) => { event.preventDefault(); load(); 
 $("previous").addEventListener("click", () => load(page - 1));
 $("next").addEventListener("click", () => load(page + 1));
 filters.addEventListener("reset", () => queueMicrotask(() => load()));
-load();
+if (location.hash === "#loss") selectDataset("loss");
+else load();

@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="/static/analytics.css" />
     <link rel="stylesheet" href="/static/import.css" />
     <link rel="stylesheet" href="/static/dossier.css" />
+    <link rel="stylesheet" href="/static/materials.css" />
   </head>
   <body data-view="home">
     <header>
@@ -31,7 +32,7 @@
         <button data-view="map">区域档案</button>
         <button data-view="analysis">数据分析</button>
         <button data-view="data">资料管理</button>
-        <a class="reference-link" href="/reference">原始资料</a>
+
       </nav>
       <div class="headerTools">
         <span id="mode"></span>
@@ -58,6 +59,14 @@
               ></button>
             </div>
             <div id="summary" class="metrics"></div>
+            <section id="sources" hidden aria-label="独立参考资料">
+              <div class="row"><b>地震目录图层</b><small>独立于报送统计</small></div>
+              <label><input type="checkbox" id="dots"> 目录震中 <span id="dotCount"></span></label>
+              <select id="scope" aria-label="目录范围">
+                <option value="">全部范围</option><option value="wenchuan">汶川</option><option value="maduo">玛多</option>
+              </select>
+              <small><span class="wcDot">●</span> 汶川范围　<span class="mdDot">●</span> 玛多范围　点选查震级与出处</small>
+            </section>
           </div>
           <div id="archive">
             <div class="row">
@@ -73,6 +82,7 @@
           </div>
           <div id="manageTools">
             <h3>资料管理</h3>
+            <button class="wide" id="allMaterials" hidden>全部入库资料</button>
             <button class="wide" id="allReports" data-icon="list">全部报送</button>
           </div>
           <section id="kinds">
@@ -95,6 +105,25 @@
           <button id="translate" data-icon="code">编码工具</button>
           <button id="audit" data-icon="log">管理日志</button>
         </div>
+      </section>
+      <section id="library" hidden aria-label="全部入库资料">
+        <div class="libHead">
+          <h1>资料管理</h1><strong id="libTotal"></strong>
+          <button class="btn" id="manageReports">报送管理与导出 →</button>
+        </div>
+        <div id="libKinds" aria-label="按资料类型筛选"></div>
+        <form id="libFilters">
+          <input type="search" name="lib-q" maxlength="100" aria-label="搜索全部资料" placeholder="搜索地区、来源、指标、编号或文件名">
+          <select name="lib-event" aria-label="地震事件"><option value="">全部事件</option><option value="汶川">汶川 2008</option><option value="玛多">玛多 2021</option></select>
+          <select name="lib-stage" aria-label="标准化状态"><option value="">全部资料状态</option><option>已编码</option><option>待标准化</option><option>原始资料</option></select>
+          <select name="lib-category" aria-label="报送类别"></select>
+          <select name="lib-status" aria-label="报送状态"><option value="">全部报送状态</option><option value="active">有效</option><option value="expired">失效</option><option value="archived">归档</option></select>
+          <label><input type="checkbox" name="lib-observations" value="1">仅灾损观察</label>
+          <button class="btn primary">查询</button><button class="btn" type="reset">重置</button>
+        </form>
+        <div id="libInfo" role="status"></div>
+        <div id="libRows"></div>
+        <div class="libPages"><button class="btn" id="libPrev">上一页</button><span id="libPage"></span><button class="btn" id="libNext">下一页</button></div>
       </section>
       <div id="stage">
         <section id="geoView" aria-label="灾情地图">
@@ -284,6 +313,10 @@
       <div id="content"></div>
     </dialog>
     <div role="alert" class="toast" id="toast" hidden></div>
+    <dialog id="preview" aria-labelledby="fileTitle">
+      <div class="heading row"><h2 id="fileTitle">资料详情</h2><form method="dialog"><button class="btn">关闭</button></form></div>
+      <div id="previewBody"></div>
+    </dialog>
     <script src="/static/leaflet/leaflet.js"></script>
     <script type="module" src="/static/js/main.js"></script>
   </body>
