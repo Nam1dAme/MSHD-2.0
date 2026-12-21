@@ -515,7 +515,7 @@ class System(unittest.TestCase):
             "日期格式应为 YYYY-MM-DD",
         )
 
-        # 3. encode() 拒绝非数字字段；search() 返回后不遗留未关闭事务；静态资源允许缓存。
+        # 3. encode() 拒绝非数字字段；search() 返回后不遗留未关闭事务；静态资源每次协商缓存。
         with self.assertRaises(ValueError):
             codec.encode(
                 dict(
@@ -533,7 +533,11 @@ class System(unittest.TestCase):
         search(db, {})
         self.assertFalse(db.in_transaction)
         with self.c.get("/static/mark.svg") as static_res:
-            self.assertIn("max-age=", static_res.headers.get("Cache-Control", ""))
+            self.assertEqual(static_res.headers.get("Cache-Control"), "no-cache")
+            etag = static_res.headers.get("ETag")
+            self.assertTrue(etag)
+        revalidated = self.c.get("/static/mark.svg", headers={"If-None-Match": etag})
+        self.assertEqual(revalidated.status_code, 304)
         api_res = self.c.get("/api/health")
         self.assertEqual(api_res.headers.get("Cache-Control"), "no-store")
         # 4. 带省级前缀的无空格中文区划检索与前端 ES Module 入口均正常返回。

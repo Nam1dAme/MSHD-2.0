@@ -67,7 +67,8 @@ def install_middleware(app: Flask, path, key: str, viewer_key: str) -> None:
             "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'"
         )
         if request.path.startswith("/static/"):
-            res.headers["Cache-Control"] = "public, max-age=86400"
+            # 资源 URL 不带版本或哈希，更新后不能沿用旧缓存；每次用 ETag 协商，未改动时返回 304。
+            res.headers["Cache-Control"] = "no-cache"
         elif request.path.startswith("/api/"):
             res.headers["Cache-Control"] = "no-store"
         else:
